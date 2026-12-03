@@ -648,10 +648,34 @@ function camTargetX() {
   return p - lerp(0.5, 0.7, near) * W;
 }
 
-// 카메라: 플레이어를 따라가요 (가로는 camTargetX, 세로는 끝없이 땅 영역 가운데로)
+// 점들(월드 좌표)이 화면 [lo, hi] 안에 들어오도록 카메라 위치 base를 조금만 옮겨요.
+// 오른쪽/아래(hi)를 먼저 맞추고, 그다음 왼쪽/위(lo)를 맞춰요 (다 안 들어가면 먼 점이 보이는 쪽을 우선해요)
+function fitCamAxis(base, pts, lo, hi) {
+  let a = Infinity, b = -Infinity;
+  for (const p of pts) { a = Math.min(a, p - base); b = Math.max(b, p - base); }
+  if (a === Infinity) return base;
+  if (b > hi) { const sh = b - hi; base += sh; a -= sh; b = hi; }
+  if (a < lo) base -= Math.min(lo - a, hi - b);
+  return base;
+}
+
+// 카메라: 플레이어를 따라가요 (가로는 camTargetX, 세로는 끝없이 땅 영역 가운데로).
+// 조준 중이거나 양이 날아가는 중에는 플레이어와 착지점이 같이 보이게 따라가고,
+// 업그레이드 창이 열려 있으면 창에 가리지 않는 쪽에 보이게 해요
 function updateCamera(dt) {
-  const tx = camTargetX();
-  const ty = state.player.y - (C.horizon + C.height) / 2;
+  const pl = state.player, m = 70;
+  let tx = camTargetX(), ty = pl.y - (C.horizon + C.height) / 2;
+  const xs = [pl.x], ys = [pl.y];
+  if (pl.carry && pl.aiming) { const a = pl.aim(); xs.push(a.ex); ys.push(a.ey - a.H); ys.push(a.ey); }
+  for (const sh of state.sheep) {
+    const flying = sh.state === "flying" && sh.fl && sh.fl.over;
+    const justLanded = sh.state === "landed" && state.time - sh.landedAt < 0.8;   // 내려앉는 것까지 잠깐 더 보여줘요
+    if (flying) { xs.push(sh.x, sh.fl.ex); ys.push(sh.y, sh.fl.ey); }
+    else if (justLanded) { xs.push(sh.x); ys.push(sh.y); }
+  }
+  const right = state.panelOpen ? WIN.x - 20 : C.width;
+  tx = fitCamAxis(tx, xs, m, right - m);
+  ty = fitCamAxis(ty, ys, C.horizon + m, C.height - m);
   const k = Math.min(1, dt * 8);
   state.cam.x += (tx - state.cam.x) * k;
   state.cam.y += (ty - state.cam.y) * k;
