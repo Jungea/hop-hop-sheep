@@ -613,7 +613,7 @@ function pickOffscreenSpot() {
 
 function init() {
   state.player = new Player();
-  state.cam.x = Math.min(0, state.player.x - C.width / 2);
+  state.cam.x = camTargetX();
   state.cam.y = state.player.y - (C.horizon + C.height) / 2;
   // 처음 양의 80%는 시야 안(들판 영역), 나머지 20%는 시야 밖 활성 공간에 둬요.
   // 시야 안 양은 플레이어 바로 옆(100px 안)에는 두지 않아요
@@ -640,10 +640,17 @@ function init() {
   }
 }
 
-// 카메라: 플레이어를 따라가요. 가로는 울타리 너머 건너편이 다 보이는 곳까지만 오른쪽으로 가고,
-// 세로는 끝없이 따라가요 (플레이어가 땅 영역 가운데에 오도록)
+// 카메라 가로 목표: 평소에는 플레이어가 화면 가운데, 울타리에 가까워질수록 화면 가로 70% 지점으로 옮겨서
+// 울타리 너머(건너편)가 화면의 약 30%만큼 보여요
+function camTargetX() {
+  const p = state.player.x, W = C.width;
+  const near = clamp((p - 300) / 300, 0, 1);                 // 울타리 앞 300px 구간에서 천천히 바뀌어요
+  return p - lerp(0.5, 0.7, near) * W;
+}
+
+// 카메라: 플레이어를 따라가요 (가로는 camTargetX, 세로는 끝없이 땅 영역 가운데로)
 function updateCamera(dt) {
-  const tx = Math.min(0, state.player.x - C.width / 2);
+  const tx = camTargetX();
   const ty = state.player.y - (C.horizon + C.height) / 2;
   const k = Math.min(1, dt * 8);
   state.cam.x += (tx - state.cam.x) * k;

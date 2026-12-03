@@ -110,7 +110,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // 터치 모드 조작 값 (논리 좌표 px)
 const TOUCH = { chestY: 30, doubleTap: 0.35 };
 // 가상 조이스틱 (터치 모드): 왼쪽은 이동, 오른쪽은 던질 방향 (밀었다 놓으면 던지기)
-const STICK = { move: { x: 170, y: 596, r: 72 }, aim: { x: 1110, y: 596, r: 72 }, knob: 30, dead: 0.15, min: 0.4, zone: 1.35 };
+const STICK = { move: { x: 170, y: 596, r: 72 }, aim: { x: 1110, y: 596, r: 72 },   // 위치는 화면 크기에 맞춰 layoutScreen()이 정해요
+   knob: 30, dead: 0.15, min: 0.4, zone: 1.35 };
 const sticks = { move: { id: null, x: 0, y: 0 }, aim: { id: null, x: 0, y: 0 } };   // x, y: -1~1 (밀린 정도)
 const mouseWorld =() => ({ x: state.mouse.x + state.cam.x, y: state.mouse.y + state.cam.y });
 const lerp = (a, b, t) => a + (b - a) * t;

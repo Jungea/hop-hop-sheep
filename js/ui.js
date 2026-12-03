@@ -6,7 +6,7 @@
 // ============================================================
 const MOON_PATH = new Path2D("M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z");   // Lucide moon
 // 업그레이드 창: 화면 오른쪽 위의 버튼(또는 Tab)으로 열고 닫아요. 평소에는 화면을 가리지 않아요
-const WIN = { x: 880, y: 80, w: 380, h: 546 };           // 창 위치와 크기 (논리 좌표)
+const WIN = { x: 880, y: 80, w: 380, h: 546 };   // x는 화면 오른쪽 끝에 맞춰 layoutScreen()이 정해요           // 창 위치와 크기 (논리 좌표)
 const UPG_BTN = { x: 1136, y: 12, w: 60, h: 60 };        // 창을 여닫는 아이콘 버튼 (위쪽 화살표)
 const SET_BTN = { x: 1204, y: 12, w: 60, h: 60 };        // 환경설정(톱니바퀴) 버튼: 맨 오른쪽. 누르면 일시정지 메뉴가 열려요
 
@@ -56,6 +56,20 @@ function drawGearButton(ctx) {
 }
 const WIN_CLOSE = { x: WIN.x + WIN.w - 44, y: WIN.y + 6, w: 36, h: 30 };
 
+// 화면 크기에 따른 배치. 논리 화면은 짧은 쪽이 720이고 긴 쪽이 기기 비율만큼 늘어나요
+// UI: 시작·영구 스킬·일시정지 화면은 1280x720 틀로 설계했으니, 그 틀을 화면 가운데에 맞추는 이동량이에요
+const UI = { ox: 0, oy: 0 };
+const umx = () => state.mouse.x - UI.ox, umy = () => state.mouse.y - UI.oy;   // 그 틀 안에서의 마우스 위치
+function layoutScreen() {
+  const W = C.width, H = C.height;
+  UI.ox = (W - 1280) / 2; UI.oy = (H - 720) / 2;
+  WIN.x = W - 400;
+  WIN_CLOSE.x = WIN.x + WIN.w - 44; WIN_CLOSE.y = WIN.y + 6;
+  UPG_BTN.x = W - 144; SET_BTN.x = W - 76;
+  STICK.move.x = 170; STICK.aim.x = W - 170;
+  STICK.move.y = STICK.aim.y = H - 124;
+}
+
 // 24x24 아이콘 path를 (x, y)에 scale 배로 그려요
 function drawIcon(ctx, path, x, y, scale, color, fill) {
   ctx.save();
@@ -86,12 +100,12 @@ function drawButton(ctx, r, label, sub, hover, primary) {
 }
 
 // 조작 안내 막대 (아이콘). cx: 막대 가운데 x
-function drawControlBar(ctx, cx) {
+function drawControlBar(ctx, cx, bottom = C.height) {
   ctx.save();
   ctx.fillStyle = "rgba(10,16,32,0.5)";
-  ctx.beginPath(); ctx.roundRect(cx - 350, C.height - 84, 700, 76, 12); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(cx - 350, bottom - 84, 700, 76, 12); ctx.fill();
   ctx.restore();
-  drawControls(ctx, cx, C.height - 60, 0.5, 0.95);
+  drawControls(ctx, cx, bottom - 60, 0.5, 0.95);
 }
 
 // ---------- 시작 화면 메뉴 ----------
@@ -111,28 +125,28 @@ function runMenu(id) {
 }
 
 function drawTitleMenu(ctx) {
-  ctx.fillStyle = "rgba(10,16,32,0.78)"; ctx.fillRect(0, 0, C.width, C.height);
-  txt(ctx, "폴짝폴짝 양", C.width / 2, 200, 76, COLORS.white);
+  ctx.fillStyle = "rgba(10,16,32,0.78)"; ctx.fillRect(-UI.ox, -UI.oy, C.width, C.height);
+  txt(ctx, "폴짝폴짝 양", 640, 200, 76, COLORS.white);
   menuItems().forEach((it, i) => {
     const r = menuRect(i);
-    drawButton(ctx, r, it.label, it.sub, hitRect(r, state.mouse.x, state.mouse.y), i === 0);
+    drawButton(ctx, r, it.label, it.sub, hitRect(r, umx(), umy()), i === 0);
     txt(ctx, String(i + 1), r.x + 28, r.y + 44, 24, COLORS.yellow);       // 숫자 키로도 고를 수 있어요
   });
-  txt(ctx, "1 / 2 키로도 고를 수 있어요", C.width / 2, 520, 16, "rgba(255,255,255,0.55)", "center", "normal");
-  drawControlBar(ctx, C.width / 2);
+  txt(ctx, "1 / 2 키로도 고를 수 있어요", 640, 520, 16, "rgba(255,255,255,0.55)", "center", "normal");
+  drawControlBar(ctx, 640, 720);
 }
 
 // ---------- 일시정지 ----------
 function pauseRect(i) { return { x: 440, y: 320 + i * 88, w: 400, h: 72 }; }
 function drawPause(ctx) {
-  ctx.fillStyle = "rgba(10,16,32,0.8)"; ctx.fillRect(0, 0, C.width, C.height);
-  txt(ctx, "일시정지", C.width / 2, 250, 56, COLORS.white);
+  ctx.fillStyle = "rgba(10,16,32,0.8)"; ctx.fillRect(-UI.ox, -UI.oy, C.width, C.height);
+  txt(ctx, "일시정지", 640, 250, 56, COLORS.white);
   ["계속하기", "시작 화면으로"].forEach((label, i) => {
     const r = pauseRect(i);
-    drawButton(ctx, r, label, null, hitRect(r, state.mouse.x, state.mouse.y), i === 0);
+    drawButton(ctx, r, label, null, hitRect(r, umx(), umy()), i === 0);
   });
   // 조작 모드 슬라이드 토글: 왼쪽 키마, 오른쪽 터치
-  const t = MODE_TOGGLE, touch = state.inputMode === "touch", hov = hitRect(t, state.mouse.x, state.mouse.y);
+  const t = MODE_TOGGLE, touch = state.inputMode === "touch", hov = hitRect(t, umx(), umy());
   ctx.fillStyle = "rgba(42,47,82,0.85)";
   ctx.beginPath(); ctx.roundRect(t.x, t.y, t.w, t.h, 12); ctx.fill();
   ctx.strokeStyle = hov ? COLORS.yellow : "rgba(255,255,255,0.35)"; ctx.lineWidth = hov ? 3 : 2;
@@ -146,7 +160,7 @@ function drawPause(ctx) {
   ctx.beginPath(); ctx.roundRect(kx + 2, sw.y + 2, sw.w / 2 - 4, sw.h - 4, 14); ctx.fill();
   txt(ctx, "키마", sw.x + sw.w / 4, sw.y + 22, 15, touch ? "rgba(255,255,255,0.7)" : "#1a1f3a");
   txt(ctx, "터치", sw.x + sw.w * 3 / 4, sw.y + 22, 15, touch ? "#1a1f3a" : "rgba(255,255,255,0.7)");
-  txt(ctx, "Esc로도 계속할 수 있어요", C.width / 2, 600, 16, "rgba(255,255,255,0.55)", "center", "normal");
+  txt(ctx, "Esc로도 계속할 수 있어요", 640, 600, 16, "rgba(255,255,255,0.55)", "center", "normal");
 }
 const MODE_TOGGLE = { x: 440, y: 496, w: 400, h: 56 };
 // 직접 고른 조작 모드는 저장하고, 고른 뒤에는 입력이 바뀌어도 자동 전환하지 않아요
@@ -350,7 +364,7 @@ function drawCycleHUD(ctx) {
   const cx = C.width / 2;
   txt(ctx, `${asleepCount()} / ${state.people.length}`, cx, 60, 48, COLORS.white);
   txt(ctx, fmtTime(r.elapsed), cx, 86, 20, "rgba(255,255,255,0.7)", "center", "normal");
-  drawControlBar(ctx, C.width / 2);
+  if (!(state.inputMode === "touch" && C.width < 1100)) drawControlBar(ctx, C.width / 2);   // 좁은 터치 화면에서는 조이스틱을 가려서 숨겨요
 }
 
 // ---------- 엔딩 ----------
@@ -367,14 +381,14 @@ function drawMiniSheep(ctx, x, y, s) {
 function endingReady() { return state.time - state.endingAt > CY().endingLockTime; }
 
 function drawEnding(ctx) {
-  const t = state.time - state.endingAt, W = C.width, H = C.height, e = state.ending;
+  const t = state.time - state.endingAt, W = C.width, H = C.height, e = state.ending, oy = UI.oy;
   ctx.fillStyle = `rgba(6,9,24,${Math.min(0.9, t * 0.45)})`; ctx.fillRect(0, 0, W, H);    // 서서히 어두워져요
   const sa = clamp((t - 0.8) / 1.5, 0, 1);
   for (let i = 0; i < 60; i++) {                                                              // 작은 별
     ctx.fillStyle = `rgba(255,255,255,${sa * (0.35 + 0.35 * Math.sin(t * 2 + i))})`;
     ctx.fillRect(hash2(i, 1) * W, hash2(i, 2) * H * 0.62, 2, 2);
   }
-  ctx.globalAlpha = sa; drawIcon(ctx, MOON_PATH, 1030, 70, 5, COLORS.yellow, true); ctx.globalAlpha = 1;   // 달
+  ctx.globalAlpha = sa; drawIcon(ctx, MOON_PATH, W - 250, 70, 5, COLORS.yellow, true); ctx.globalAlpha = 1;   // 달
   for (let i = 0; i < 6; i++) {                                                               // 줄지어 넘는 양
     const x = ((t * 70 + i * 230) % (W + 240)) - 120;
     const hop = Math.abs(Math.sin(x / 90 * Math.PI)) * 40;
@@ -383,14 +397,14 @@ function drawEnding(ctx) {
   ctx.globalAlpha = 1;
   const a2 = clamp((t - 1.0) / 0.8, 0, 1);
   ctx.globalAlpha = a2;
-  txt(ctx, "모두 잠들었어요. 좋은 밤!", W / 2, 210, 48, COLORS.white);
-  txt(ctx, `이번 시간  ${fmtTime(e.time)}`, W / 2, 300, 30, COLORS.white);
-  txt(ctx, e.newRecord ? "새 기록!" : `최고 ${fmtTime(e.best)}`, W / 2, 344, 28, COLORS.yellow);
-  txt(ctx, `${e.cycle}번째 밤`, W / 2, 392, 22, "rgba(255,255,255,0.75)", "center", "normal");
-  drawIcon(ctx, MOON_PATH, W / 2 - 62, 408, 1.4, COLORS.yellow);
-  txt(ctx, `+${e.kulkul}`, W / 2 - 22, 436, 30, COLORS.yellow, "left");
+  txt(ctx, "모두 잠들었어요. 좋은 밤!", W / 2, 210 + oy, 48, COLORS.white);
+  txt(ctx, `이번 시간  ${fmtTime(e.time)}`, W / 2, 300 + oy, 30, COLORS.white);
+  txt(ctx, e.newRecord ? "새 기록!" : `최고 ${fmtTime(e.best)}`, W / 2, 344 + oy, 28, COLORS.yellow);
+  txt(ctx, `${e.cycle}번째 밤`, W / 2, 392 + oy, 22, "rgba(255,255,255,0.75)", "center", "normal");
+  drawIcon(ctx, MOON_PATH, W / 2 - 62, 408 + oy, 1.4, COLORS.yellow);
+  txt(ctx, `+${e.kulkul}`, W / 2 - 22, 436 + oy, 30, COLORS.yellow, "left");
   ctx.globalAlpha = endingReady() ? 0.55 + 0.45 * Math.sin(state.time * 3.5) : 0.25;
-  txt(ctx, "클릭하거나 Enter를 눌러 영구 스킬로", W / 2, 520, 24, COLORS.yellow);
+  txt(ctx, "클릭하거나 Enter를 눌러 영구 스킬로", W / 2, 520 + oy, 24, COLORS.yellow);
   ctx.globalAlpha = 1;
 }
 
@@ -414,10 +428,10 @@ function permEffect(k) {
   return `현재 수단 ${lv + 1}단계까지 열려 있어요`;
 }
 function drawSkills(ctx) {
-  ctx.fillStyle = "rgba(10,16,32,0.95)"; ctx.fillRect(0, 0, C.width, C.height);
-  txt(ctx, "영구 스킬", C.width / 2, 96, 52, COLORS.white);
-  drawIcon(ctx, MOON_PATH, C.width / 2 - 70, 116, 1.8, COLORS.yellow);
-  txt(ctx, fmtNum(state.meta.kulkul), C.width / 2 - 16, 152, 34, COLORS.yellow, "left");
+  ctx.fillStyle = "rgba(10,16,32,0.95)"; ctx.fillRect(-UI.ox, -UI.oy, C.width, C.height);
+  txt(ctx, "영구 스킬", 640, 96, 52, COLORS.white);
+  drawIcon(ctx, MOON_PATH, 640 - 70, 116, 1.8, COLORS.yellow);
+  txt(ctx, fmtNum(state.meta.kulkul), 640 - 16, 152, 34, COLORS.yellow, "left");
   PERM_KEYS.forEach((k, i) => {
     const p = CY().perm[k], r = skillRow(i), lv = state.meta.perm[k], cost = permCost(k), can = canBuyPerm(k);
     ctx.save();
@@ -435,16 +449,17 @@ function drawSkills(ctx) {
       drawIcon(ctx, MOON_PATH, r.x + r.w - 96 - String(cost).length * 18, r.y + 34, 1.3, can ? COLORS.yellow : COLORS.white); }
     ctx.restore();
   });
-  skillButtons().forEach(b => drawButton(ctx, b, b.label, null, hitRect(b, state.mouse.x, state.mouse.y), b.id === "restart"));
-  if (!state.run) txt(ctx, "다시 시작하면 폴짝, 수단, 강화가 처음으로 돌아가요", C.width / 2, 656, 16, "rgba(255,255,255,0.55)", "center", "normal");
+  skillButtons().forEach(b => drawButton(ctx, b, b.label, null, hitRect(b, umx(), umy()), b.id === "restart"));
+  if (!state.run) txt(ctx, "다시 시작하면 폴짝, 수단, 강화가 처음으로 돌아가요", 640, 656, 16, "rgba(255,255,255,0.55)", "center", "normal");
 }
 
 // 화면 단계에 따라 덮어 그리는 화면
 function drawScreens(ctx) {
-  if (state.phase === "title") drawTitleMenu(ctx);
-  else if (state.phase === "ending") drawEnding(ctx);
-  else if (state.phase === "skills") drawSkills(ctx);
-  else if (state.paused) drawPause(ctx);
+  if (state.phase === "ending") { drawEnding(ctx); return; }
+  // 시작, 영구 스킬, 일시정지는 1280x720 틀을 화면 가운데에 맞춰 그려요 (눌림 판정도 같은 만큼 옮겨요)
+  const fn = state.phase === "title" ? drawTitleMenu : state.phase === "skills" ? drawSkills : state.paused ? drawPause : null;
+  if (!fn) return;
+  ctx.save(); ctx.translate(UI.ox, UI.oy); fn(ctx); ctx.restore();
 }
 
 function render(ctx) {

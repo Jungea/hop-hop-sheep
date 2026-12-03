@@ -8,14 +8,20 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 let viewScale = 1;
 
+// 화면 비율에 맞춰요: 짧은 쪽을 720으로 두고 긴 쪽을 기기 비율대로 늘려요 (너무 극단적인 비율만 여백을 둬요)
 function resize() {
-  const s = Math.min(window.innerWidth / C.width, window.innerHeight / C.height);
+  const iw = window.innerWidth, ih = window.innerHeight;
+  const a = clamp(iw / ih, 0.42, 2.6);
+  if (a >= 1) { C.height = 720; C.width = Math.round(720 * a); }
+  else { C.width = 720; C.height = Math.round(720 / a); }
+  const s = Math.min(iw / C.width, ih / C.height);
   const dpr = window.devicePixelRatio || 1;
   canvas.style.width = C.width * s + "px";
   canvas.style.height = C.height * s + "px";
   canvas.width = Math.round(C.width * s * dpr);
   canvas.height = Math.round(C.height * s * dpr);
   viewScale = canvas.width / C.width;
+  layoutScreen();
 }
 window.addEventListener("resize", resize);
 
@@ -55,7 +61,7 @@ window.addEventListener("blur", () => {
   if (state.player.mouseDown) state.player.onMouseUp();
 });
 
-// 마우스: 화면 좌표를 논리 좌표(1280x720)로 변환
+// 마우스: 화면 좌표를 논리 좌표(C.width x C.height)로 변환
 function updateMouse(e) {
   const r = canvas.getBoundingClientRect();
   state.mouse.x = (e.clientX - r.left) / r.width * C.width;
@@ -87,7 +93,9 @@ canvas.addEventListener("pointerdown", e => {
   const touch = state.inputMode === "touch";       // 모드를 직접 골랐다면 마우스도 손가락처럼 쓸 수 있어요
   if (e.pointerType !== "mouse") { try { canvas.setPointerCapture(e.pointerId); } catch (_) {} }
   updateMouse(e);
-  const ph = state.phase, mx = state.mouse.x, my = state.mouse.y, left = e.button === 0;
+  const ph = state.phase, left = e.button === 0;
+  const framed = ph === "title" || ph === "skills" || state.paused;        // 1280x720 틀로 그린 화면은 틀 안 좌표로 판정해요
+  const mx = state.mouse.x - (framed ? UI.ox : 0), my = state.mouse.y - (framed ? UI.oy : 0);
   if (ph === "title") { if (left) menuItems().forEach((it, i) => { if (hitRect(menuRect(i), mx, my)) runMenu(it.id); }); return; }
   if (ph === "ending") { if (left && endingReady()) openSkills("ending"); return; }
   if (ph === "skills") { if (left) skillClick(mx, my); return; }
@@ -134,7 +142,8 @@ window.addEventListener("pointercancel", pointerEnd);
 
 // 클릭할 수 있는 곳 위에서는 손가락 커서
 function updateCursor() {
-  const mx = state.mouse.x, my = state.mouse.y, ph = state.phase;
+  const ph = state.phase, framed = ph === "title" || ph === "skills" || state.paused;
+  const mx = state.mouse.x - (framed ? UI.ox : 0), my = state.mouse.y - (framed ? UI.oy : 0);
   let p = false;
   if (ph === "title") p = menuItems().some((_, i) => hitRect(menuRect(i), mx, my));
   else if (ph === "skills") p = PERM_KEYS.some((_, i) => hitRect(skillRow(i), mx, my)) || skillButtons().some(b => hitRect(b, mx, my));
@@ -169,6 +178,6 @@ function frame(now) {
 state.people = makePeople();                       // 시작 화면 뒤에도 집 10채가 보이게
 { const sv = loadSave(); if (sv) applySave(sv); }   // 저장된 영구 스킬, 쿨쿨, 진행 중인 판을 불러와요
 applyStats();
+resize();                                          // 화면 크기를 먼저 정해야 처음 카메라와 양 배치가 맞아요
 init();
-resize();
 requestAnimationFrame(frame);
