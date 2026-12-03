@@ -20,8 +20,11 @@
 // ============================================================
 const CONFIG = {
   width: 1280, height: 720,
+  roundTime: 60,           // 한 판의 제한 시간(초). 임시 게임 모드: 이 시간 동안 넘긴 양 수가 기록이에요
+  resultLockTime: 0.8,     // 결과 화면에서 이 시간(초) 동안은 다시 시작 입력을 받지 않아요 (실수 방지)
+  bestKey: "hop-hop-sheep:best", // 최고 기록을 저장하는 localStorage 키
   fenceX: 640,
-  horizon: 150,            // 지평선(화면 y). 그 위는 하늘과 집 배경이에요. 위아래로 움직여도 안 변해요
+  horizon: 150,           // 지평선(화면 y). 그 위는 하늘과 집 배경이에요. 위아래로 움직여도 안 변해요
   hillSink: 52,            // 지평선을 넘은 양이 이만큼(px) 더 가면 완전히 가라앉아 안 보여요 (양 키 정도)
   // 들판은 왼쪽·위·아래로 끝이 없어요. 오른쪽은 울타리까지예요
   fieldBounds: { left: -Infinity, right: 600, top: -Infinity, bottom: Infinity },
@@ -99,6 +102,11 @@ const state = {
   time: 0,           // 경과 시간(초)
   hop: 0,            // 폴짝 카운터
   hudBump: 0,
+  phase: "title",    // 게임 단계: "title"(시작 화면) → "playing"(제한 시간 진행 중) → "result"(결과 화면)
+  timeLeft: 0,       // 남은 시간(초)
+  best: 0,           // 최고 기록 (한 판에 넘긴 양 수)
+  newRecord: false,  // 이번 판이 새 기록인지
+  resultAt: 0,       // 결과 화면이 시작된 시각
   player: null,
   sheep: [],
   particles: [],     // 흙먼지
@@ -781,9 +789,50 @@ function updateCamera(dt) {
   state.cam.y += (ty - state.cam.y) * k;
 }
 
+// ---------- 한 판의 진행: 시작 → 제한 시간 → 결과 → 다시 시작 ----------
+// 최고 기록만 저장해요 (localStorage). 저장소를 못 쓰는 환경이면 그 판 동안만 기억해요
+function loadBest() {
+  try { return parseInt(localStorage.getItem(C.bestKey), 10) || 0; } catch (e) { return 0; }
+}
+function saveBest(n) {
+  try { localStorage.setItem(C.bestKey, String(n)); } catch (e) { /* 저장 못 해도 게임은 계속돼요 */ }
+}
+
+function startRound() {
+  state.sheep = []; state.particles = []; state.popups = [];
+  state.hop = 0; state.hudBump = 0; state.spawnTimer = 0;
+  state.keys = {};
+  init();                       // 플레이어와 양을 처음 상태로
+  state.timeLeft = C.roundTime;
+  state.newRecord = false;
+  state.phase = "playing";
+}
+
+function endRound() {
+  state.timeLeft = 0;
+  state.phase = "result";
+  state.resultAt = state.time;
+  const p = state.player;
+  p.aiming = false; p.mouseDown = false; p.needRelease = false;
+  if (state.hop > state.best) {
+    state.best = state.hop; state.newRecord = true;
+    saveBest(state.best);
+  }
+}
+
+// 시작 화면이나 결과 화면에서 시작 입력이 들어왔을 때
+function tryStart() {
+  if (state.phase === "title" ||
+      (state.phase === "result" && state.time - state.resultAt > C.resultLockTime)) startRound();
+}
+
 function update(dt) {
   const player = state.player;
   state.time += dt;
+  if (state.phase === "playing") {
+    state.timeLeft -= dt;
+    if (state.timeLeft <= 0) endRound();
+  }
   player.update(dt);
   updateCamera(dt);
   for (const s of state.sheep) s.update(dt, player);
@@ -926,10 +975,80 @@ function drawHUD(ctx) {
   ctx.fillText(String(state.hop), 0, 0);
   ctx.restore();
 
+  // 남은 시간 (위 가운데). 마지막 10초는 노란색으로 톡톡 커져요
+  const secs = Math.max(0, Math.ceil(state.timeLeft));
+  const urgent = state.phase === "playing" && state.timeLeft <= 10;
+  const pulse = urgent ? 1 + 0.12 * Math.max(0, Math.sin((state.timeLeft % 1) * Math.PI)) : 1;
+  ctx.save();
+  ctx.translate(C.width / 2, 62); ctx.scale(pulse, pulse);
+  ctx.font = "bold 56px 'Courier New', monospace";
+  ctx.textAlign = "center";
+  ctx.fillStyle = urgent ? COLORS.yellow : COLORS.white;
+  ctx.fillText(String(secs), 0, 0);
+  ctx.restore();
+  // 남은 시간 막대
+  const frac = clamp(state.timeLeft / C.roundTime, 0, 1);
+  ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fillRect(C.width / 2 - 100, 78, 200, 4);
+  ctx.fillStyle = urgent ? COLORS.yellow : COLORS.white; ctx.fillRect(C.width / 2 - 100, 78, 200 * frac, 4);
+
+  // 최고 기록 (오른쪽 위)
+  ctx.font = "18px 'Courier New', monospace";
+  ctx.textAlign = "right";
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  ctx.fillText("최고 " + state.best, C.width - 30, 40);
+
   ctx.font = "14px 'Courier New', monospace";
   ctx.textAlign = "center";
   ctx.fillStyle = "rgba(255,255,255,0.55)";
   ctx.fillText("WASD 이동 · 스치면 집기 · 좌클릭 꾹 눌러 조준 · 떼면 커서 방향으로 던지기 · 우클릭 조준 취소 · 한 번 더 우클릭 내려놓기", C.width / 2, C.height - 14);
+}
+
+// 시작 화면과 결과 화면: 게임 위에 어둡게 덮어서 보여 줘요
+function drawOverlay(ctx) {
+  ctx.fillStyle = "rgba(10,16,32,0.76)";
+  ctx.fillRect(0, 0, C.width, C.height);
+  ctx.textAlign = "center";
+  const mono = "'Courier New', monospace";
+  const blink = 0.55 + 0.45 * Math.sin(state.time * 3.5);
+  const cx = C.width / 2;
+
+  if (state.phase === "title") {
+    ctx.fillStyle = COLORS.white;
+    ctx.font = `bold 76px ${mono}`;
+    ctx.fillText("폴짝폴짝 양", cx, 250);
+    ctx.font = `22px ${mono}`;
+    ctx.fillStyle = "rgba(255,255,255,0.8)";
+    ctx.fillText(`${C.roundTime}초 동안 양을 울타리 너머로 최대한 많이 넘겨 보세요`, cx, 312);
+    ctx.fillStyle = COLORS.yellow;
+    ctx.font = `bold 26px ${mono}`;
+    ctx.fillText(state.best > 0 ? `최고 기록 ${state.best}마리` : "아직 기록이 없어요", cx, 372);
+    ctx.globalAlpha = blink;
+    ctx.font = `bold 28px ${mono}`;
+    ctx.fillText("클릭하거나 Enter를 눌러 시작", cx, 466);
+    ctx.globalAlpha = 1;
+    ctx.font = `16px ${mono}`;
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.fillText("WASD 이동 · 양에 스치면 집기 · 좌클릭 꾹 눌러 조준하고 떼면 던지기", cx, 540);
+    ctx.fillText("우클릭: 조준 취소 · 한 번 더 우클릭: 내려놓기", cx, 566);
+  } else {
+    ctx.fillStyle = COLORS.white;
+    ctx.font = `bold 56px ${mono}`;
+    ctx.fillText("시간 종료!", cx, 220);
+    ctx.fillStyle = COLORS.yellow;
+    ctx.font = `bold 120px ${mono}`;
+    ctx.fillText(String(state.hop), cx, 360);
+    ctx.font = `24px ${mono}`;
+    ctx.fillStyle = "rgba(255,255,255,0.8)";
+    ctx.fillText("마리를 넘겼어요", cx, 402);
+    ctx.font = `bold 30px ${mono}`;
+    ctx.fillStyle = COLORS.yellow;
+    ctx.fillText(state.newRecord ? "새 기록!" : `최고 기록 ${state.best}마리`, cx, 462);
+    const ready = state.time - state.resultAt > C.resultLockTime;
+    ctx.globalAlpha = ready ? blink : 0.25;
+    ctx.font = `bold 26px ${mono}`;
+    ctx.fillText("클릭하거나 Enter를 눌러 다시 시작", cx, 540);
+    ctx.globalAlpha = 1;
+  }
 }
 
 function render(ctx) {
@@ -979,6 +1098,7 @@ function render(ctx) {
   Particles.drawPopups(ctx);
   ctx.restore();
   drawHUD(ctx);
+  if (state.phase !== "playing") drawOverlay(ctx);
 }
 
 // ============================================================
@@ -1001,6 +1121,12 @@ window.addEventListener("resize", resize);
 
 const GAME_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", ]);
 window.addEventListener("keydown", e => {
+  // 시작·결과 화면에서는 Enter나 Space로 시작해요
+  if (state.phase !== "playing" && (e.code === "Enter" || e.code === "Space")) {
+    e.preventDefault();
+    if (!e.repeat) tryStart();
+    return;
+  }
   if (GAME_KEYS.has(e.code)) e.preventDefault();
   state.keys[e.code] = true;
 });
@@ -1019,22 +1145,29 @@ function updateMouse(e) {
 window.addEventListener("mousemove", updateMouse);
 canvas.addEventListener("mousedown", e => {
   updateMouse(e);
+  if (state.phase !== "playing") { if (e.button === 0) tryStart(); return; } // 시작·결과 화면의 클릭은 시작 입력이에요
   if (e.button === 0) state.player.onMouseDown();
   else if (e.button === 2) state.player.onRightClick();
 });
-window.addEventListener("mouseup", e => { if (e.button === 0) state.player.onMouseUp(); });
+window.addEventListener("mouseup", e => { if (e.button === 0 && state.phase === "playing") state.player.onMouseUp(); });
 canvas.addEventListener("contextmenu", e => e.preventDefault());
 
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min((now - last) / 1000, 1 / 20); // dt 클램프
+  const dt = clamp((now - last) / 1000, 0, 1 / 20); // dt 클램프 (음수가 되지 않게도 막아요)
   last = now;
+  // 시작·결과 화면에서는 양만 가볍게 움직이고, 플레이어는 키 입력을 받지 않아요
+  const keys = state.keys;
+  if (state.phase !== "playing") state.keys = {};
   update(dt);
+  state.keys = keys;
   ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
   render(ctx);
   requestAnimationFrame(frame);
 }
 
+state.best = loadBest();
+state.timeLeft = C.roundTime; // 시작 화면 뒤에 보이는 타이머도 제한 시간으로
 init();
 resize();
 requestAnimationFrame(frame);
