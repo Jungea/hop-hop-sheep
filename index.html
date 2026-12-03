@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>폴짝폴짝 양</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1020; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+"use strict";
+
+// ============================================================
+// CONFIG: 모든 수치는 여기서 조정해요
+// ============================================================
+const CONFIG = {
+  width: 1280, height: 720,
+  fenceX: 640,
+  horizon: 150,            // 지평선(화면 y). 그 위는 하늘과 집 배경이에요. 위아래로 움직여도 안 변해요
+  hillSink: 52,            // 지평선을 넘은 양이 이만큼(px) 더 가면 완전히 가라앉아 안 보여요 (양 키 정도)
+  // 들판은 왼쪽·위·아래로 끝이 없어요. 오른쪽은 울타리까지예요
+  fieldBounds: { left: -Infinity, right: 600, top: -Infinity, bottom: Infinity },
+  // 건너편은 위·아래로 끝이 없고, 오른쪽만 막혀 있어요
+  landBounds:  { left: 670, right: 1240, top: -Infinity, bottom: Infinity },
+
+  playerSpeed: 200,        // px/s (시작 값. 스피드 업그레이드를 3~4번 하는 걸 전제로 잡은 값이에요)
+  carrySpeedRatio: 0.5,    // 양을 들었을 때 속도 배율 (기본값). '힘' 업그레이드로 1에 가깝게 올라가요
+  pickupRadius: 48,
+  touchRadius: 28,         // 이 거리 안으로 스치면 자동으로 잡아요
+  grabCooldown: 0.6,       // 던지거나 내려놓은 뒤 자동 잡기를 쉬는 시간(초)
+
+  throwDist: 75,           // 던지는 거리(px). 늘 최대 사거리로 던져요. 업그레이드로 늘릴 기본값
+  throwDuration: 0.45,     // 비행 시간(초)
+  fenceClearHeight: 45,    // 울타리를 지나는 순간 이 높이(px)보다 낮으면 울타리에 부딪혀 튕겨요 (말뚝 높이 34)
+  throwArcHeight: 60,      // 최고 높이(px). 힘과 상관없이 늘 같아요
+  bounceZone: 45,          // 울타리 앞 이 거리 안에 떨어지면 튕겨요(px)
+  bounceDist: 70,          // 튕겨서 되돌아오는 거리(px)
+  bounceHeight: 35,        // 튕길 때 포물선 최고 높이(px)
+  bounceDuration: 0.4,     // 튕겨서 돌아오는 시간(초)
+  aimDots: 14,            // 점선 점 개수
+  throwStartHeight: 50,    // 던지는 순간 양의 높이(머리 위에서 출발)
+  carryHeight: 58,         // 든 양의 높이
+  carryCapacity: 1,        // 한 번에 들 수 있는 양 수 (기본값). 업그레이드로 늘릴 값이에요
+  carryStackGap: 22,       // 여러 마리를 들 때 양끼리 쌓이는 간격(px)
+
+  landedCap: 20,           // 건너편에 머무는 양의 최대 수. 넘으면 가장 오래된 양이 사라져요
+  // 활성 공간: 시야(화면)에 좌우로 이만큼 더한 영역. 이 밖의 양은 사라지고,
+  // 시야 밖~활성 공간 안에서 새 양이 나타나요
+  activeMargin: 250,       // 시야 사방(좌우·위아래)으로 더하는 거리(px)
+  maxSheep: 20,            // 활성 공간 안 양의 최대 수 (업그레이드로 늘릴 기본값)
+  spawnInterval: 0.15,     // 양이 모자랄 때 새 양이 나타나는 간격(초)
+  spawnAheadChance: 0.8,   // 걷고 있을 때 새 양이 걷는 방향 앞쪽에서 나타날 확률 (서 있으면 골고루)
+  spawnAheadDepth: 350,    // 앞쪽에서 나타날 때 시야 바깥으로 이만큼(px) 안에서 골라요 (activeMargin 이하)
+  initInViewRatio: 0.8,    // 시작할 때 시야 안에 두는 양의 비율. 나머지는 시야 밖 활성 공간
+
+  // 활성 공간 안 양의 종류별 구성 비율. 스피드 업그레이드를 많이 할수록 겁 많은 양이 늘어요.
+  // minLevel: 이 단계 이상일 때 적용 (스피드 업그레이드 횟수). 종류별 목표 마릿수 = maxSheep × 비율
+  speedStep: 0.15,         // 스피드 업그레이드 한 번에 오르는 배수 (단계 계산용)
+  sheepMix: [
+    { minLevel: 0, lazy: 0.60, spinner: 0.35, timid: 0.05 },
+    { minLevel: 1, lazy: 0.45, spinner: 0.40, timid: 0.15 },
+    { minLevel: 2, lazy: 0.35, spinner: 0.40, timid: 0.25 },
+    { minLevel: 3, lazy: 0.30, spinner: 0.40, timid: 0.30 },
+  ],
+
+  sheepTypes: {
+    lazy:    { speed: 55, fleeRadius: 105, fleeSpeed: 115 },
+    timid:   { speed: 60, fleeRadius: 150, fleeSpeed: 210 }, // 시작 이동 속도(200)보다 빨라서 초반엔 못 잡아요
+    spinner: { speed: 70, fleeRadius: 100, fleeSpeed: 165 },
+  },
+};
+
+const C = CONFIG;
+const COLORS = {
+  ground: "#1a2740", sky: "#18204a",
+  wood: "#c9b38a", woodDark: "#9c8865",
+  sheep: "#f4f1ea", sheepFace: "#2a2440",
+  skin: "#f2d2b4", body: "#7aa7e8",
+  house: "#2a2f52", window: "#f5c451",
+  white: "#ffffff", yellow: "#f5c451", gray: "#8a93a8",
+};
+
+// ---------- 유틸 ----------
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// 마우스의 월드 좌표 (화면 좌표 + 카메라)
+const mouseWorld = () => ({ x: state.mouse.x + state.cam.x, y: state.mouse.y + state.cam.y });
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ============================================================
+// 게임 상태 (그리기와 분리)
+// ============================================================
+const state = {
+  time: 0,           // 경과 시간(초)
+  hop: 0,            // 폴짝 카운터
+  hudBump: 0,
+  player: null,
+  sheep: [],
+  particles: [],     // 흙먼지
+  popups: [],        // 숫자 팝업
+  spawnTimer: 0,
+  keys: {},
+  // 업그레이드로 바뀔 값들. 지금은 기본값 고정
+  stats: { throwRange: 1, maxSheep: C.maxSheep, carrySpeedRatio: C.carrySpeedRatio, moveSpeed: 1, carryCapacity: C.carryCapacity },
+  cam: { x: 0, y: 0 },       // 카메라 왼쪽 위 모서리(월드 좌표). 시야 = (cam.x, cam.y) 에서 1280x720
+  mouse: { x: 900, y: 440 }, // 논리 좌표(1280x720)의 커서 위치
+};
+
+const HOUSES = [
+  // 벽지처럼 바닥이 지평선(화면 y=150)에 딱 붙어요. x는 건너편(월드 x)에 맞춰서 좌우로만 따라 움직여요
+  { x: 800, w: 100, h: 72 },
+  { x: 960, w: 100, h: 82 },
+  { x: 1120, w: 100, h: 70 },
+];
+
+// ============================================================
+// Particles: 흙먼지와 숫자 팝업
+// ============================================================
+const Particles = {
+  dust(x, y, n = 1, spread = 1) {
+    for (let i = 0; i < n; i++) {
+      state.particles.push({
+        x: x + rand(-4, 4) * spread, y: y + rand(-2, 2),
+        vx: rand(-25, 25) * spread, vy: rand(-30, -8),
+        life: 0, max: rand(0.35, 0.6), r: rand(1.5, 3),
+      });
+    }
+  },
+  popup(x, y, text) {
+    state.popups.push({ x, y, text, life: 0, max: 0.8 });
+  },
+  update(dt) {
+    for (const p of state.particles) {
+      p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 40 * dt;
+    }
+    state.particles = state.particles.filter(p => p.life < p.max);
+    for (const p of state.popups) { p.life += dt; p.y -= 50 * dt; }
+    state.popups = state.popups.filter(p => p.life < p.max);
+  },
+  drawDust(ctx) {
+    const top = viewRect().top;
+    for (const p of state.particles) {
+      if (p.y < top) continue; // 지평선 위(하늘)에는 흙먼지가 안 보여요
+      const a = 1 - p.life / p.max;
+      ctx.fillStyle = `rgba(200,205,225,${0.5 * a})`;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.6 + 0.6 * (1 - a)), 0, Math.PI * 2); ctx.fill();
+    }
+  },
+  drawPopups(ctx) {
+    ctx.textAlign = "center";
+    ctx.font = "bold 26px 'Courier New', monospace";
+    for (const p of state.popups) {
+      const k = p.life / p.max;
+      const pop = k < 0.2 ? 0.6 + k / 0.2 * 0.6 : 1.2 - (k - 0.2) * 0.25;
+      ctx.save();
+      ctx.globalAlpha = 1 - Math.max(0, (k - 0.5) / 0.5);
+      ctx.translate(p.x, p.y); ctx.scale(pop, pop);
+      ctx.fillStyle = COLORS.yellow;
+      ctx.fillText(p.text, 0, 0);
+      ctx.restore();
+    }
+  },
+};
+
+// ============================================================
+// 공통: 통통 튀기 / 찌그러짐 / 기울기 보조
+// ============================================================
+function updateMotion(e, dt, vx, vy, maxSpeed) {
+  const spd = Math.hypot(vx, vy);
+  const frac = clamp(spd / maxSpeed, 0, 1.5);
+  e.spd = spd;
+  e.walkPhase += dt * (6 + 10 * frac) * (spd > 5 ? 1 : 0);
+  e.bob = spd > 5 ? Math.abs(Math.sin(e.walkPhase)) * (2 + 4 * Math.min(frac, 1)) : 0;
+  const targetTilt = clamp(vx / maxSpeed, -1, 1) * (10 * Math.PI / 180);
+  e.tilt += (targetTilt - e.tilt) * Math.min(1, dt * 12);
+  e.squash += (0 - e.squash) * Math.min(1, dt * 11);
+  // 달릴 때 흙먼지
+  e.dustTimer -= dt;
+  if (spd > maxSpeed * 0.6 && e.dustTimer <= 0 && e.h === 0) {
+    Particles.dust(e.x, e.y, 1);
+    e.dustTimer = 0.09;
+  }
+}
+
+// ============================================================
+// Player
+// ============================================================
+class Player {
+  constructor() {
+    this.x = 300; this.y = 440;
+    this.vx = 0; this.vy = 0;
+    this.dir = 1;
+    this.carried = [];        // 든 양들 (맨 뒤가 맨 위, 던질 때 맨 위부터 나가요)
+    this.mouseDown = false;
+    this.needRelease = false; // 집을 때 누른 클릭은 한 번 떼야 충전이 시작돼요
+    this.aiming = false;      // 좌클릭을 누르고 조준 중
+    this.walkPhase = 0; this.bob = 0; this.tilt = 0; this.squash = 0;
+    this.dustTimer = 0; this.spd = 0; this.h = 0;
+    this.grabCooldown = 0;
+  }
+
+  // 맨 위에 든 양 (없으면 null). 던지기, 내려놓기, 조준은 이 양을 써요
+  get carry() { return this.carried.length ? this.carried[this.carried.length - 1] : null; }
+
+  // 현재 조준 정보. 점선과 실제 비행이 같은 식을 쓴다
+  // 방향은 마우스 커서 쪽, 거리는 누른 시간(힘)에 비례해요
+  aim() {
+    const m = mouseWorld();
+    let dx = m.x - this.x, dy = m.y - this.y;
+    let d = Math.hypot(dx, dy);
+    if (d < 0.001) { dx = 1; dy = 0; d = 1; }
+    const dist = C.throwDist * state.stats.throwRange;
+    let ex = this.x + dx / d * dist;
+    let ey = this.y + dy / d * dist;
+    if (ex > C.fenceX) {
+      // 울타리 바로 너머까지 그대로 허용해서 포물선이 갑자기 튀지 않게 해요
+      ex = clamp(ex, C.fenceX + 6, C.landBounds.right);
+      ey = clamp(ey, C.landBounds.top, C.landBounds.bottom);
+      // 울타리를 지나는 순간 양이 말뚝보다 낮으면 울타리에 부딪혀요 (뚫고 지나가지 않게)
+      const t = (C.fenceX - this.x) / (ex - this.x);
+      const hAtFence = 4 * C.throwArcHeight * t * (1 - t) + C.throwStartHeight * (1 - t);
+      if (hAtFence < C.fenceClearHeight) {
+        ey = lerp(this.y, ey, t);
+        ex = C.fenceX - 6;
+      }
+    } else {
+      // 울타리에 못 미치면 울타리 바로 앞까지 허용해요 (들판 경계 600보다 조금 더 앞)
+      ex = clamp(ex, C.fieldBounds.left, C.fenceX - 6);
+      ey = clamp(ey, C.fieldBounds.top, C.fieldBounds.bottom);
+    }
+    return {
+      sx: this.x, sy: this.y, ex, ey,
+      H: C.throwArcHeight,
+      dur: C.throwDuration,
+      h0: C.throwStartHeight,
+      over: ex > C.fenceX,
+    };
+  }
+
+  // 좌클릭 누름: 빈손이면 가까운 양 집기, 양을 들었으면 힘 모으기 시작
+  onMouseDown() {
+    if (this.mouseDown) return;
+    this.mouseDown = true;
+    if (!this.carry) {
+      let best = null, bd = C.pickupRadius;
+      for (const s of state.sheep) {
+        if (!s.pickable()) continue;
+        const d = Math.hypot(s.x - this.x, s.y - this.y);
+        if (d <= bd) { bd = d; best = s; }
+      }
+      if (best) this.grab(best);
+      return;
+    }
+    if (!this.needRelease) this.aiming = true;
+  }
+
+  // 좌클릭 뗌: 모은 힘만큼 커서 방향으로 던지기
+  onMouseUp() {
+    this.mouseDown = false;
+    if (this.needRelease) { this.needRelease = false; return; }
+    if (!this.aiming || !this.carry) { this.aiming = false; return; }
+    this.carry.throwFrom(this.aim());
+    this.squash = -0.6;
+    this.release();
+  }
+
+  // 우클릭: 조준 중이면 조준만 취소(양은 계속 들고 있어요), 아니면 그 자리에 내려놓기
+  onRightClick() {
+    if (!this.carry) return;
+    if (this.aiming) {
+      this.aiming = false;
+      this.needRelease = this.mouseDown; // 좌클릭을 뗄 때 던지지 않게
+      return;
+    }
+    const sheep = this.carry;
+    sheep.state = "idle"; sheep.timer = rand(0.6, 1.5);
+    sheep.x = this.x + this.dir * 14; sheep.y = this.y + 4;
+    sheep.squash = 0.7; sheep.stun = 0.3;
+    Particles.dust(sheep.x, sheep.y, 3, 1.2);
+    this.release();
+  }
+
+  // 맨 위 양을 손에서 놓아요 (던졌거나 내려놓았을 때)
+  release() {
+    this.carried.pop();
+    this.aiming = false;
+    this.grabCooldown = C.grabCooldown; // 놓자마자 다시 잡히지 않게
+  }
+
+  // 양 집기 (클릭 또는 스치기)
+  grab(sheep) {
+    const wasEmpty = this.carried.length === 0;
+    this.carried.push(sheep);
+    sheep.state = "held";
+    sheep.squash = 0.8;
+    this.squash = 0.5;
+    // 빈손에서 클릭으로 집었다면 그 클릭은 한 번 떼야 조준이 시작돼요. 이미 들고 조준 중에 더 집은 건 영향 없어요
+    if (wasEmpty) this.needRelease = this.mouseDown;
+    Particles.dust(sheep.x, sheep.y, 3, 1.2);
+  }
+
+  update(dt) {
+    const k = state.keys;
+    let ix = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+    let iy = (k.KeyS || k.ArrowDown ? 1 : 0) - (k.KeyW || k.ArrowUp ? 1 : 0);
+    const len = Math.hypot(ix, iy);
+    if (len > 0) { ix /= len; iy /= len; } // 대각선 정규화
+    const maxSpeed = C.playerSpeed * state.stats.moveSpeed * (this.carry ? state.stats.carrySpeedRatio : 1);
+    const ease = Math.min(1, dt * 14);
+    this.vx += (ix * maxSpeed - this.vx) * ease;
+    this.vy += (iy * maxSpeed - this.vy) * ease;
+    this.x = clamp(this.x + this.vx * dt, C.fieldBounds.left, C.fieldBounds.right);
+    this.y = clamp(this.y + this.vy * dt, C.fieldBounds.top, C.fieldBounds.bottom);
+    if (ix !== 0) this.dir = ix > 0 ? 1 : -1;
+    // 스치면 자동으로 잡기: 들 수 있는 양 수가 남아 있으면 계속 더 집어요
+    this.grabCooldown = Math.max(0, this.grabCooldown - dt);
+    if (this.carried.length < state.stats.carryCapacity && this.grabCooldown <= 0) {
+      for (const s of state.sheep) {
+        if (s.pickable() && Math.hypot(s.x - this.x, s.y - this.y) <= C.touchRadius) { this.grab(s); break; }
+      }
+    }
+    // 양을 든 동안은 커서 쪽을 바라봐요
+    if (this.carry) this.dir = mouseWorld().x >= this.x ? 1 : -1;
+    updateMotion(this, dt, this.vx, this.vy, C.playerSpeed);
+  }
+
+  drawShadow(ctx) {
+    ctx.fillStyle = "rgba(0,0,0,0.3)";
+    ctx.beginPath(); ctx.ellipse(this.x, this.y + 1, 15, 5, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
+  draw(ctx) {
+    const sx = 1 + 0.3 * this.squash, sy = 1 - 0.3 * this.squash;
+    const sw = Math.sin(this.walkPhase) * (this.spd > 5 ? 1 : 0);
+    ctx.save();
+    ctx.translate(this.x, this.y - this.bob);
+    ctx.rotate(this.tilt);
+    ctx.scale(sx, sy);
+    ctx.lineCap = "round";
+    // 다리
+    ctx.strokeStyle = "#4a6aa8"; ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-5, -14); ctx.lineTo(-5 + sw * 6, 0);
+    ctx.moveTo(5, -14); ctx.lineTo(5 - sw * 6, 0);
+    ctx.stroke();
+    // 몸통
+    ctx.fillStyle = COLORS.body;
+    ctx.beginPath(); ctx.roundRect(-10, -36, 20, 24, 7); ctx.fill();
+    // 팔
+    ctx.strokeStyle = COLORS.skin; ctx.lineWidth = 4;
+    ctx.beginPath();
+    if (this.carry) {
+      ctx.moveTo(-10, -30); ctx.lineTo(-9, -52);
+      ctx.moveTo(10, -30); ctx.lineTo(9, -52);
+    } else {
+      ctx.moveTo(-10, -30); ctx.lineTo(-12, -18 + sw * 5);
+      ctx.moveTo(10, -30); ctx.lineTo(12, -18 - sw * 5);
+    }
+    ctx.stroke();
+    // 머리
+    ctx.fillStyle = COLORS.skin;
+    ctx.beginPath(); ctx.arc(0, -45, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = COLORS.sheepFace;
+    ctx.beginPath(); ctx.arc(this.dir * 3.5, -46, 1.6, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  drawAim(ctx) {
+    if (!this.carry || !this.aiming) return;
+    const a = this.aim();
+    const col = a.over ? COLORS.yellow : COLORS.gray;
+    ctx.fillStyle = col;
+    for (let i = 1; i <= C.aimDots; i++) {
+      const t = i / C.aimDots;
+      const pt = arcPoint(a, t);
+      ctx.beginPath(); ctx.arc(pt.x, pt.y - pt.h, i === C.aimDots ? 0 : 3, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.strokeStyle = col; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(a.ex, a.ey, 14, 6, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+}
+
+// 점선과 실제 비행이 공유하는 포물선 식
+function arcPoint(a, t) {
+  return {
+    x: lerp(a.sx, a.ex, t),
+    y: lerp(a.sy, a.ey, t),
+    h: 4 * a.H * t * (1 - t) + a.h0 * (1 - t),
+  };
+}
+
+// ============================================================
+// Sheep
+// ============================================================
+const SHEEP_KINDS = ["lazy", "timid", "spinner"];
+
+class Sheep {
+  constructor(x, y, kind) {
+    this.kind = kind;
+    this.cfg = C.sheepTypes[kind];
+    this.x = x; this.y = y; this.h = 0;
+    this.vx = 0; this.vy = 0;
+    this.dir = Math.random() < 0.5 ? -1 : 1;
+    this.state = "idle";
+    this.timer = rand(0.5, 2);
+    this.angle = rand(0, Math.PI * 2);
+    this.stun = 0;
+    this.walkPhase = rand(0, 6); this.bob = 0; this.tilt = 0; this.squash = 0;
+    this.dustTimer = 0; this.spd = 0; this.spin = 0; this.alpha = 1;
+    this.fl = null;
+    this.rest = 0; this.moving = false; this.leaving = false; this.landedAt = 0; this.fade = 0;
+    this.breath = rand(0, 6);
+  }
+
+  pickable() {
+    return (this.state === "idle" || this.state === "wander" || this.state === "flee");
+  }
+
+  isField() {
+    return this.state === "idle" || this.state === "wander" || this.state === "flee";
+  }
+
+  throwFrom(a) {
+    this.state = "flying";
+    this.fl = { ...a, t: 0, crossed: false };
+    this.x = a.sx; this.y = a.sy; this.h = a.h0;
+    this.spin = 0; this.squash = -0.5;
+  }
+
+  update(dt, player) {
+    this.breath += dt * 2;
+    let vx = 0, vy = 0;
+    const fb = C.fieldBounds;
+
+    if (this.state === "held") {
+      this.x = player.x; this.y = player.y + 0.5;
+      // 여러 마리를 들면 머리 위로 차곡차곡 쌓여요
+      this.h = C.carryHeight + player.carried.indexOf(this) * C.carryStackGap + player.bob * 0.5;
+      this.dir = player.dir;
+      this.vx = this.vy = 0;
+      updateMotion(this, dt, 0, 0, 100);
+      return;
+    }
+
+    if (this.state === "flying") {
+      const f = this.fl;
+      f.t = Math.min(1, f.t + dt / f.dur);
+      const p = arcPoint(f, f.t);
+      this.x = p.x; this.y = p.y; this.h = p.h;
+      this.dir = f.ex >= f.sx ? 1 : -1; // 왼쪽으로 날아가면(튕김 포함) 왼쪽을 봐요
+      this.spin += dt * 9 * this.dir;
+      if (!f.crossed && this.x > C.fenceX) {
+        f.crossed = true;
+        state.hop += 1; state.hudBump = 1;
+        Particles.popup(C.fenceX, this.y - this.h - 20, "+1");
+      }
+      if (f.t >= 1) this.land();
+      return;
+    }
+
+    if (this.state === "landed") {
+      // 건너편 양: 상한을 넘으면 가장 오래된 양이 서서히 사라지고, 아니면 돌아다녀요
+      this.h = 0;
+      const lb = C.landBounds;
+      if (this.leaving) {
+        this.fade += dt;
+        this.alpha = Math.max(0, 1 - this.fade / 0.6);
+        if (this.fade >= 0.6) this.dead = true;
+      } else if (this.rest > 0) {
+        this.rest -= dt;
+      } else {
+        this.timer -= dt;
+        if (this.timer <= 0) {
+          this.moving = !this.moving;
+          this.timer = this.moving ? rand(1.5, 3.5) : rand(1, 3);
+          this.angle = rand(0, Math.PI * 2);
+        }
+        if (this.moving) {
+          if (this.kind === "spinner") this.angle += dt * 1.6;
+          vx = Math.cos(this.angle) * this.cfg.speed;
+          vy = Math.sin(this.angle) * this.cfg.speed;
+        }
+      }
+      this.x += vx * dt; this.y += vy * dt;
+      // 울타리 쪽으로 못 돌아와요. 울타리 바로 너머에 떨어진 양은 천천히 밀려 나와요
+      let hit = false;
+      if (this.x < lb.left) { this.x = Math.min(lb.left, this.x + 120 * dt); if (this.x >= lb.left) hit = true; }
+      if (this.x > lb.right) { this.x = lb.right; hit = true; }
+      if (hit && this.moving) {
+        // 오른쪽 끝에 닿으면 안쪽(건너편 가운데 쪽)으로 방향 전환. 위아래는 끝이 없어요
+        const cx = (lb.left + lb.right) / 2;
+        this.angle = Math.atan2(rand(-60, 60), cx - this.x) + rand(-0.6, 0.6);
+      }
+      if (Math.abs(vx) > 1) this.dir = vx > 0 ? 1 : -1;
+      updateMotion(this, dt, vx, vy, this.cfg.speed);
+      return;
+    }
+
+    // ---- 들판의 양: idle / wander / flee ----
+    this.h = 0;
+    this.stun = Math.max(0, this.stun - dt);
+    const dxp = this.x - player.x, dyp = this.y - player.y;
+    const dp = Math.hypot(dxp, dyp);
+    const fleeing = this.stun <= 0 &&
+      dp < this.cfg.fleeRadius * (this.state === "flee" ? 1.15 : 1);
+
+    if (this.stun > 0) {
+      // 놀라서 잠깐 멈춤
+    } else if (fleeing) {
+      this.state = "flee";
+      let ax = dxp / (dp || 1), ay = dyp / (dp || 1);
+      if (dp === 0) { ax = -1; ay = 0; }
+      // 구석에 몰리면 옆으로 빠져나가기
+      const m = 28;
+      let blockedX = false;
+      if ((this.x < fb.left + m && ax < 0) || (this.x > fb.right - m && ax > 0)) {
+        blockedX = true;
+        ax = 0;
+        ay = ay === 0 ? (this.y < player.y ? -1 : 1) : Math.sign(ay);
+      }
+      if ((this.y < fb.top + m && ay < 0) || (this.y > fb.bottom - m && ay > 0)) {
+        ay = 0;
+        if (ax === 0) ax = blockedX ? (this.x < (fb.left + fb.right) / 2 ? 1 : -1) : Math.sign(dxp) || 1;
+        else ax = Math.sign(ax);
+      }
+      const l = Math.hypot(ax, ay) || 1;
+      vx = ax / l * this.cfg.fleeSpeed; vy = ay / l * this.cfg.fleeSpeed;
+    } else {
+      if (this.state === "flee") { this.state = "idle"; this.timer = rand(0.5, 1.5); }
+      if (this.state === "idle") {
+        this.timer -= dt;
+        if (this.timer <= 0) {
+          this.state = "wander"; this.timer = rand(1.5, 3.5);
+          this.angle = rand(0, Math.PI * 2);
+        }
+      } else if (this.state === "wander") {
+        this.timer -= dt;
+        if (this.kind === "spinner") this.angle += dt * 1.6; // 빙글빙글
+        vx = Math.cos(this.angle) * this.cfg.speed;
+        vy = Math.sin(this.angle) * this.cfg.speed;
+        if (this.timer <= 0) { this.state = "idle"; this.timer = rand(1, 3); }
+      }
+    }
+
+    this.x += vx * dt; this.y += vy * dt;
+    {
+      let hit = false;
+      if (this.x < fb.left) { this.x = fb.left; hit = true; }
+      if (this.x > fb.right) {
+        // 울타리 앞에 떨어진 양은 순간이동하지 않고 들판 쪽으로 천천히 밀려나요
+        this.x = Math.max(fb.right, this.x - 120 * dt);
+        if (this.x <= fb.right) hit = true;
+      }
+      if (hit && this.state === "wander") {
+        // 울타리 쪽 가장자리에 닿으면 들판(왼쪽)으로 방향 전환. 왼쪽·위·아래는 끝이 없어요
+        this.angle = Math.atan2(rand(-60, 60), -100) + rand(-0.4, 0.4);
+      }
+    }
+    if (Math.abs(vx) > 1) this.dir = vx > 0 ? 1 : -1;
+    this.vx = vx; this.vy = vy;
+    updateMotion(this, dt, vx, vy, this.cfg.fleeSpeed);
+  }
+
+  land() {
+    const f = this.fl;
+    this.fl = null;
+    this.h = 0; this.spin = 0;
+    this.x = f.ex; this.y = f.ey;
+    this.squash = 0.9;
+    Particles.dust(this.x, this.y, 6, 1.5);
+    if (f.over) {
+      this.state = "landed";
+      this.rest = rand(0.8, 1.5);
+      this.timer = 0; this.moving = false;
+      this.landedAt = state.time;
+      this.leaving = false; this.fade = 0; this.alpha = 1;
+    } else if (!f.bounce && f.ex >= C.fenceX - C.bounceZone) {
+      // 울타리에 맞음: 튕겨서 들판 쪽으로 되돌아와요
+      Particles.dust(this.x, this.y, 4, 1.2);
+      this.state = "flying";
+      this.fl = {
+        sx: f.ex, sy: f.ey,
+        ex: f.ex - C.bounceDist,
+        ey: clamp(f.ey + rand(-25, 25), C.fieldBounds.top, C.fieldBounds.bottom),
+        H: C.bounceHeight, dur: C.bounceDuration, h0: 0,
+        over: false, bounce: true, t: 0, crossed: false,
+      };
+      this.h = 0; this.spin = 0; this.squash = -0.4;
+    } else {
+      // 울타리에 못 미침: 들판에 떨어져 잠깐 놀란 뒤 다시 돌아다녀요
+      this.state = "idle"; this.timer = rand(0.5, 1.2); this.stun = 0.6;
+    }
+  }
+
+  drawShadow(ctx) {
+    if (this.state === "held") return;
+    const k = clamp(1 - this.h / 260, 0.35, 1);
+    ctx.save();
+    ctx.globalAlpha = 0.32 * k * this.alpha;
+    ctx.fillStyle = "#000";
+    ctx.beginPath(); ctx.ellipse(this.x, this.y + 1, 17 * k, 5.5 * k, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  draw(ctx) {
+    const sx = 1 + 0.3 * this.squash, sy = 1 - 0.3 * this.squash;
+    const sw = Math.sin(this.walkPhase) * (this.spd > 5 ? 1 : 0);
+    const breathe = (this.state === "idle" ? Math.sin(this.breath) * 0.04 : 0);
+    const big = this.state === "flying" ? 1 + 0.15 * Math.sin(Math.PI * this.fl.t) : 1;
+    ctx.save();
+    ctx.globalAlpha = this.alpha;
+    ctx.translate(this.x, this.y - this.h - this.bob);
+    ctx.rotate(this.tilt);
+    ctx.scale(sx * big, (sy + breathe) * big);
+    if (this.spin) { ctx.translate(0, -14); ctx.rotate(this.spin); ctx.translate(0, 14); }
+    ctx.scale(this.dir, 1);
+    // 다리 두 개
+    ctx.strokeStyle = COLORS.sheepFace; ctx.lineWidth = 3.5; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-6, -9); ctx.lineTo(-6 + sw * 4, 0);
+    ctx.moveTo(6, -9); ctx.lineTo(6 - sw * 4, 0);
+    ctx.stroke();
+    // 구름 모양 몸통: 흰 원 4개
+    ctx.fillStyle = COLORS.sheep;
+    for (const [cx, cy, r] of [[-9, -17, 10], [9, -17, 10], [-4, -26, 10], [5, -25, 10]]) {
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(0, -19, 11, 0, Math.PI * 2); ctx.fill();
+    // 얼굴
+    ctx.fillStyle = COLORS.sheepFace;
+    ctx.beginPath(); ctx.ellipse(15, -17, 6, 7, 0, 0, Math.PI * 2); ctx.fill();
+    // 눈: 성격마다 모양이 달라요
+    const ex = 16.5, ey = -18.5;
+    ctx.fillStyle = COLORS.sheep; ctx.strokeStyle = COLORS.sheep; ctx.lineCap = "round";
+    if (this.kind === "lazy") {
+      // 느긋한 양: 반쯤 감긴 졸린 눈
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(ex - 3, ey); ctx.lineTo(ex + 3, ey); ctx.stroke();
+    } else if (this.kind === "timid") {
+      // 겁 많은 양: 크게 뜬 동그란 눈 (흰 원 + 작은 눈동자)
+      ctx.beginPath(); ctx.arc(ex, ey, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = COLORS.sheepFace;
+      ctx.beginPath(); ctx.arc(ex + 0.6, ey, 1.4, 0, Math.PI * 2); ctx.fill();
+    } else {
+      // 빙글빙글 양: @ 소용돌이 눈
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let a = 0; a <= Math.PI * 4; a += 0.4) {
+        const r = 0.4 + a * 0.26;
+        const px = ex + Math.cos(a) * r, py = ey + Math.sin(a) * r;
+        if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+// ============================================================
+// 업데이트
+// ============================================================
+// 시야(화면에서 땅이 보이는 부분)와 활성 공간 (월드 좌표). 시야 위쪽은 지평선 아래부터예요
+function viewRect() {
+  return { left: state.cam.x, right: state.cam.x + C.width, top: state.cam.y + C.horizon, bottom: state.cam.y + C.height };
+}
+function activeRect() {
+  const v = viewRect(), m = C.activeMargin;
+  return { left: v.left - m, right: v.right + m, top: v.top - m, bottom: v.bottom + m };
+}
+const inRect = (x, y, r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+
+function spawnSheepAt(x, y, kind) {
+  kind = kind || SHEEP_KINDS[Math.floor(Math.random() * SHEEP_KINDS.length)];
+  state.sheep.push(new Sheep(x, y, kind));
+}
+
+// 종류별 목표 마릿수: maxSheep × 구성 비율 (합이 maxSheep이 되도록 반올림해요)
+function sheepTargets() {
+  const total = state.stats.maxSheep;
+  const level = Math.round((state.stats.moveSpeed - 1) / C.speedStep);
+  let mix = C.sheepMix[0];
+  for (const m of C.sheepMix) if (level >= m.minLevel) mix = m;
+  const raw = SHEEP_KINDS.map(k => mix[k] * total);
+  const base = raw.map(Math.floor);
+  let rest = total - base.reduce((a, b) => a + b, 0);
+  raw.map((r, i) => ({ i, f: r - base[i] })).sort((a, b) => b.f - a.f)
+    .forEach(o => { if (rest > 0) { base[o.i]++; rest--; } });
+  const t = {}; SHEEP_KINDS.forEach((k, i) => { t[k] = base[i]; });
+  return t;
+}
+
+// 지금 모자란 종류 중에서(모자란 만큼 가중해서) 하나 골라요. 못 잡는 양만 쌓이는 걸 막으려는 거예요
+function pickKindToSpawn(pool) {
+  const t = sheepTargets();
+  const cands = SHEEP_KINDS.map(k => ({ k, d: t[k] - pool.filter(s => s.kind === k).length })).filter(c => c.d > 0);
+  if (!cands.length) return null;
+  let r = Math.random() * cands.reduce((a, c) => a + c.d, 0);
+  for (const c of cands) { r -= c.d; if (r <= 0) return c.k; }
+  return cands[cands.length - 1].k;
+}
+
+// 플레이어가 가는 방향 (서 있으면 null)
+function playerMoveDir() {
+  const p = state.player, sp = Math.hypot(p.vx, p.vy);
+  return sp > 30 ? { x: p.vx / sp, y: p.vy / sp } : null;
+}
+
+// 활성 공간 안, 시야 밖, 들판(x≤600)인 곳을 골라요.
+// 걷고 있으면 대부분(spawnAheadChance) 걷는 방향 앞쪽 띠(시야 바깥 spawnAheadDepth 안)에서 골라서,
+// 어느 쪽으로 걸어도 앞에서 양이 계속 나타나게 해요. 서 있으면 활성 공간 전체에서 골고루 골라요
+function pickOffscreenSpot() {
+  const act = activeRect(), v = viewRect();
+  const maxX = Math.min(act.right, C.fieldBounds.right - 10);
+  const dir = playerMoveDir();
+  if (dir && Math.random() < C.spawnAheadChance) {
+    const d = Math.min(C.spawnAheadDepth, C.activeMargin) - 10;
+    const wx = Math.abs(dir.x), wy = Math.abs(dir.y);
+    for (let tries = 0; tries < 30; tries++) {
+      let x, y;
+      if (Math.random() * (wx + wy) < wx) {
+        // 가로로 걷는 중: 걷는 쪽 시야 바깥 세로 띠
+        // (세로는 화면 높이 안에서만 골라요. 위아래로 벗어나면 곧바로 보이지 않아요)
+        x = dir.x < 0 ? rand(v.left - d, v.left) : rand(v.right, v.right + d);
+        y = rand(v.top, v.bottom);
+      } else {
+        // 세로로 걷는 중: 걷는 쪽 시야 바깥 가로 띠 (가로는 시야 너비 안에서만)
+        y = dir.y < 0 ? rand(v.top - d, v.top) : rand(v.bottom, v.bottom + d);
+        x = rand(v.left, Math.min(v.right, maxX));
+      }
+      if (x <= maxX && inRect(x, y, act) && !inRect(x, y, v)) return { x, y };
+    }
+  }
+  for (let tries = 0; tries < 30; tries++) {
+    const x = rand(act.left + 10, maxX), y = rand(act.top + 10, act.bottom - 10);
+    if (!inRect(x, y, v)) return { x, y };
+  }
+  return null;
+}
+
+function init() {
+  state.player = new Player();
+  state.cam.x = Math.min(0, state.player.x - C.width / 2);
+  state.cam.y = state.player.y - (C.horizon + C.height) / 2;
+  // 처음 양의 80%는 시야 안(들판 영역), 나머지 20%는 시야 밖 활성 공간에 둬요.
+  // 시야 안 양은 플레이어 바로 옆(100px 안)에는 두지 않아요
+  const v = viewRect();
+  const total = state.stats.maxSheep;
+  const inView = Math.round(total * C.initInViewRatio);
+  const minX = v.left + 30, maxX = Math.min(v.right - 30, C.fieldBounds.right - 40);
+  // 종류별 목표 마릿수대로 양 목록을 만들고 섞어서, 시야 안·밖에 골고루 나눠요
+  const targets = sheepTargets();
+  const kinds = [];
+  for (const k of SHEEP_KINDS) for (let n = 0; n < targets[k]; n++) kinds.push(k);
+  for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
+  for (let i = 0; i < total; i++) {
+    const kind = kinds[i];
+    if (i >= inView) {
+      const spot = pickOffscreenSpot();
+      if (spot) spawnSheepAt(spot.x, spot.y, kind);
+      continue;
+    }
+    for (let tries = 0; tries < 20; tries++) {
+      const x = rand(minX, maxX), y = rand(v.top + 30, v.bottom - 30);
+      if (Math.hypot(x - state.player.x, y - state.player.y) >= 100 || tries === 19) { spawnSheepAt(x, y, kind); break; }
+    }
+  }
+}
+
+// 카메라: 플레이어를 따라가요. 가로는 울타리 너머 건너편이 다 보이는 곳까지만 오른쪽으로 가고,
+// 세로는 끝없이 따라가요 (플레이어가 땅 영역 가운데에 오도록)
+function updateCamera(dt) {
+  const tx = Math.min(0, state.player.x - C.width / 2);
+  const ty = state.player.y - (C.horizon + C.height) / 2;
+  const k = Math.min(1, dt * 8);
+  state.cam.x += (tx - state.cam.x) * k;
+  state.cam.y += (ty - state.cam.y) * k;
+}
+
+function update(dt) {
+  const player = state.player;
+  state.time += dt;
+  player.update(dt);
+  updateCamera(dt);
+  for (const s of state.sheep) s.update(dt, player);
+
+  // 양끼리 약하게 밀어내기 (들판의 양만)
+  const field = state.sheep.filter(s => s.isField());
+  for (let i = 0; i < field.length; i++) {
+    for (let j = i + 1; j < field.length; j++) {
+      const a = field[i], b = field[j];
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d < 34 && d > 0.01) {
+        const push = (34 - d) * 0.5 * Math.min(1, dt * 8);
+        a.x -= dx / d * push; a.y -= dy / d * push;
+        b.x += dx / d * push; b.y += dy / d * push;
+      }
+    }
+  }
+  state.sheep = state.sheep.filter(s => !s.dead);
+
+  // 활성 공간 밖의 들판 양은 사라져요
+  const act = activeRect();
+  // 건너편에 넘어간 양도 같은 규칙이에요. 시야에서 멀어지면 사라져서 내 시야 근처에만 남아요
+  state.sheep = state.sheep.filter(s => !(s.isField() || s.state === "landed") || inRect(s.x, s.y, act));
+
+  // 활성 공간 안 양이 최대 수보다 적으면, 시야 밖 ~ 활성 공간 안에서 새 양이 나타나요
+  // 어떤 종류를 만들지는 종류별 목표 마릿수에서 모자란 쪽으로 골라요
+  const pool = state.sheep.filter(s => s.isField() || s.state === "held" ||
+    (s.state === "flying" && !s.fl.over));
+  const count = pool.length;
+  state.spawnTimer -= dt;
+  if (count < state.stats.maxSheep && state.spawnTimer <= 0) {
+    const spot = pickOffscreenSpot();
+    if (spot) {
+      spawnSheepAt(spot.x, spot.y, pickKindToSpawn(pool));
+      state.spawnTimer = C.spawnInterval;
+    }
+  }
+
+  // 건너편 양 수 상한: 넘치면 가장 오래된 양부터 서서히 사라져요
+  const resting = state.sheep.filter(s => s.state === "landed" && !s.leaving);
+  if (resting.length > C.landedCap) {
+    resting.sort((a, b) => a.landedAt - b.landedAt);
+    for (let i = 0; i < resting.length - C.landedCap; i++) resting[i].leaving = true;
+  }
+
+  Particles.update(dt);
+  state.hudBump = Math.max(0, state.hudBump - dt * 5);
+}
+
+// ============================================================
+// render(): 배경 → 울타리 → 그림자 → y정렬 개체 → HUD
+// ============================================================
+const CLOUD_PATH = new Path2D("M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z");
+
+// 위치마다 같은 값이 나오는 간단한 해시 (땅 무늬를 고정시키려고)
+function hash2(a, b) {
+  let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// 하늘과 집: 화면에 붙은 벽지예요. 위아래로 움직여도 안 변하고, 집만 좌우 카메라를 따라 움직여요
+function drawSky(ctx) {
+  ctx.fillStyle = COLORS.sky; ctx.fillRect(0, 0, C.width, C.horizon);
+  for (const h of HOUSES) {
+    const x = h.x - state.cam.x, y = C.horizon - h.h; // 바닥이 지평선에 딱 붙어요
+    if (x > C.width || x + h.w < 0) continue;
+    ctx.fillStyle = COLORS.house;
+    ctx.fillRect(x, y, h.w, h.h);
+    ctx.save();
+    ctx.shadowColor = COLORS.window; ctx.shadowBlur = 14;
+    ctx.fillStyle = COLORS.window;
+    ctx.fillRect(x + h.w / 2 - 11, y + h.h / 2 - 10, 22, 20);
+    ctx.restore();
+  }
+}
+
+// 땅: 월드 좌표로 그려요 (카메라 이동이 보이도록 풀 조각 무늬를 흩뿌려요)
+function drawGround(ctx) {
+  const v = viewRect();
+  ctx.fillStyle = COLORS.ground;
+  ctx.fillRect(v.left - 2, v.top, C.width + 4, v.bottom - v.top + 2);
+  const cell = 90;
+  ctx.fillStyle = "#22314f";
+  for (let ix = Math.floor(v.left / cell) - 1; ix <= Math.floor(v.right / cell) + 1; ix++) {
+    for (let iy = Math.floor(v.top / cell) - 1; iy <= Math.floor(v.bottom / cell) + 1; iy++) {
+      const px = ix * cell + hash2(ix, iy) * cell;
+      const py = iy * cell + hash2(iy + 77, ix) * cell;
+      if (py - 3 < v.top) continue; // 지평선 위(하늘)에는 풀 조각을 그리지 않아요
+      ctx.fillRect(px, py, 12, 2);
+      ctx.fillRect(px + 3, py - 3, 2, 3);
+    }
+  }
+}
+
+function drawFence(ctx) {
+  const x = C.fenceX, v = viewRect();
+  // 가로대: 위아래로 끝없이 이어지는 두 줄
+  ctx.fillStyle = COLORS.woodDark;
+  ctx.fillRect(x - 3, v.top, 6, v.bottom - v.top + 2);
+  ctx.fillStyle = COLORS.wood;
+  ctx.fillRect(x - 1.5, v.top, 3, v.bottom - v.top + 2);
+  const post = (y) => {
+    ctx.fillStyle = COLORS.woodDark;
+    ctx.fillRect(x - 8, y - 34, 16, 34);
+    ctx.fillStyle = COLORS.wood;
+    ctx.fillRect(x - 8, y - 34, 11, 34);
+    ctx.fillStyle = COLORS.woodDark;
+    ctx.fillRect(x - 10, y - 24, 20, 4);
+  };
+  // 말뚝 (월드 y가 60의 배수인 곳마다). 지평선 아래에 서 있는 말뚝은 그대로 그려요
+  const first = Math.floor((v.top - C.hillSink) / 60) * 60;
+  const sunk = [];
+  for (let y = first; y < v.bottom + 60; y += 60) {
+    if (y >= v.top) post(y); else if (y > v.top - C.hillSink) sunk.push(y);
+  }
+  // 지평선을 넘어간 말뚝은 양처럼 언덕 너머로 가라앉아요 (넘어간 만큼 내려가고, 지평선 아래는 가려져요)
+  if (sunk.length) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x - 20, v.top - C.height, 40, C.height); ctx.clip();
+    for (const y of sunk) post(v.top + (v.top - y));
+    ctx.restore();
+  }
+}
+
+function drawHUD(ctx) {
+  const bump = 1 + 0.25 * state.hudBump;
+  ctx.save();
+  ctx.translate(30, 28);
+  ctx.strokeStyle = COLORS.white; ctx.lineWidth = 2;
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.scale(2, 2);
+  ctx.stroke(CLOUD_PATH);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(90, 54); ctx.scale(bump, bump);
+  ctx.font = "bold 40px 'Courier New', monospace";
+  ctx.textAlign = "left";
+  ctx.fillStyle = COLORS.white;
+  ctx.fillText(String(state.hop), 0, 0);
+  ctx.restore();
+
+  ctx.font = "14px 'Courier New', monospace";
+  ctx.textAlign = "center";
+  ctx.fillStyle = "rgba(255,255,255,0.55)";
+  ctx.fillText("WASD 이동 · 스치면 집기 · 좌클릭 꾹 눌러 조준 · 떼면 커서 방향으로 던지기 · 우클릭 조준 취소 · 한 번 더 우클릭 내려놓기", C.width / 2, C.height - 14);
+}
+
+function render(ctx) {
+  // 순서: 하늘·집(화면 고정) → 땅·울타리(지평선 아래만 그려요, 자르지 않아요) → 그림자 → y정렬 개체
+  // 땅은 지평선에서 끝나고, 양과 플레이어는 그 위에 그려요. 그래서 몸이 지평선 위로 올라와도 배경에 안 덮여요
+  drawSky(ctx);
+  ctx.save();
+  ctx.translate(-state.cam.x, -state.cam.y);
+  drawGround(ctx);
+  drawFence(ctx);
+
+  // 지평선(언덕) 너머로 넘어간 양: 지평선 위로 간 만큼 아래로 가라앉으면서, 지평선 아래 부분은 언덕에 가려져요.
+  // 그래서 발부터 서서히 안 보이다가(머리가 마지막) 다 가라앉으면 사라져요. 반대로 넘어올 때는 머리부터 올라와요
+  const horizonY = viewRect().top;
+  const v = viewRect();
+  const sinking = state.sheep.filter(s => s.y < horizonY && s.y > horizonY - C.hillSink);
+  if (sinking.length) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(v.left - 100, v.top - C.height, C.width + 200, C.height); ctx.clip(); // 지평선 위쪽만 보여요
+    for (const s of sinking) {
+      const oy = s.y;
+      s.y = horizonY + (horizonY - oy); // 넘어간 만큼 아래로 가라앉아요
+      s.draw(ctx);
+      s.y = oy;
+    }
+    ctx.restore();
+  }
+  const visibleSheep = state.sheep.filter(s => s.y >= horizonY);
+
+  // 그림자와 흙먼지
+  state.player.drawShadow(ctx);
+  for (const s of visibleSheep) s.drawShadow(ctx);
+  Particles.drawDust(ctx);
+
+  // 조준 점선 (개체 아래, 땅 표시 포함)
+  state.player.drawAim(ctx);
+
+  // y좌표 기준 정렬
+  const items = [{ key: state.player.y, obj: state.player }];
+  for (const s of visibleSheep) {
+    const stack = s.state === "held" ? 0.5 + state.player.carried.indexOf(s) * 0.01 : 0; // 위에 쌓인 양이 앞에 그려져요
+    items.push({ key: s.y + stack, obj: s });
+  }
+  items.sort((a, b) => a.key - b.key);
+  for (const it of items) it.obj.draw(ctx);
+
+  Particles.drawPopups(ctx);
+  ctx.restore();
+  drawHUD(ctx);
+}
+
+// ============================================================
+// 캔버스, 입력, 루프
+// ============================================================
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+let viewScale = 1;
+
+function resize() {
+  const s = Math.min(window.innerWidth / C.width, window.innerHeight / C.height);
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.width = C.width * s + "px";
+  canvas.style.height = C.height * s + "px";
+  canvas.width = Math.round(C.width * s * dpr);
+  canvas.height = Math.round(C.height * s * dpr);
+  viewScale = canvas.width / C.width;
+}
+window.addEventListener("resize", resize);
+
+const GAME_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", ]);
+window.addEventListener("keydown", e => {
+  if (GAME_KEYS.has(e.code)) e.preventDefault();
+  state.keys[e.code] = true;
+});
+window.addEventListener("keyup", e => { state.keys[e.code] = false; });
+window.addEventListener("blur", () => {
+  state.keys = {};
+  if (state.player.mouseDown) state.player.onMouseUp();
+});
+
+// 마우스: 화면 좌표를 논리 좌표(1280x720)로 변환
+function updateMouse(e) {
+  const r = canvas.getBoundingClientRect();
+  state.mouse.x = (e.clientX - r.left) / r.width * C.width;
+  state.mouse.y = (e.clientY - r.top) / r.height * C.height;
+}
+window.addEventListener("mousemove", updateMouse);
+canvas.addEventListener("mousedown", e => {
+  updateMouse(e);
+  if (e.button === 0) state.player.onMouseDown();
+  else if (e.button === 2) state.player.onRightClick();
+});
+window.addEventListener("mouseup", e => { if (e.button === 0) state.player.onMouseUp(); });
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 1 / 20); // dt 클램프
+  last = now;
+  update(dt);
+  ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
+  render(ctx);
+  requestAnimationFrame(frame);
+}
+
+init();
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
