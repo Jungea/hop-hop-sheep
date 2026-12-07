@@ -37,7 +37,7 @@ function loadSave() {
 function saveGame() {
   const m = state.meta, r = state.run;
   storeSet(CY().saveKey, JSON.stringify({
-    v: CY().saveVersion, kulkul: m.kulkul, perm: m.perm, cycles: m.cycles, bestTime: m.bestTime,
+    v: CY().saveVersion, kulkul: m.kulkul, perm: m.perm, cycles: m.cycles, bestTime: m.bestTime, tutorialDone: m.tutorialDone,
     run: r ? {
       elapsed: r.elapsed, jjalpjjak: r.jjalpjjak, owned: r.owned, autoAcc: r.autoAcc, upgrades: r.upgrades,
       gauges: state.people.map(p => p.gauge),
@@ -51,6 +51,8 @@ function applySave(d) {
   m.perm = Object.assign({ sleep: 0, discount: 0, start: 0 }, d.perm);
   m.cycles = d.cycles | 0;
   m.bestTime = d.bestTime == null ? null : +d.bestTime;
+  // 이 값이 없는 예전 저장은, 판을 진행했거나 클리어한 적이 있으면 튜토리얼을 마친 걸로 봐요
+  m.tutorialDone = d.tutorialDone == null ? !!(d.run || d.cycles > 0) : !!d.tutorialDone;
   state.run = null;
   if (d.run) {
     const r = d.run, n = CY().devices.length;
@@ -80,7 +82,9 @@ function applyStats() {
 function priceMult() { return 1 - CY().perm.discount.per * state.meta.perm.discount; }
 function sleepMult() { return 1 + CY().perm.sleep.per * state.meta.perm.sleep; }
 function deviceOpen(i) { return i <= state.meta.perm.start || state.run.owned[i - 1] >= CY().unlockCount; }
-function deviceCost(i) { return Math.ceil(CY().devices[i].cost * Math.pow(CY().priceGrowth, state.run.owned[i]) * priceMult()); }
+function deviceCost(i) {
+  if (i === 0 && state.tut && state.run.owned[0] === 0) return CY().tutorial.firstPrice;   // 튜토리얼 동안 첫 던지기는 싸요
+  return Math.ceil(CY().devices[i].cost * Math.pow(CY().priceGrowth, state.run.owned[i]) * priceMult()); }
 function upgradeCost(k) {
   const u = CY().upgrades[k], lv = state.run.upgrades[k];
   return lv >= u.max ? null : Math.ceil(u.costs[lv] * priceMult());
@@ -171,6 +175,54 @@ function onAutoCleared() {
   }
 }
 
+// ---------- 튜토리얼: 첫 판에서 한 번만 ----------
+// 단계: 0 이동 → 1 집기 → 2 던지기 → 3 폴짝 모으기 → 4 업그레이드 열기 → 5 던지기 구매 → 6 마무리 문구
+const TUT_HOPS = 3, TUT_OPEN = 4, TUT_BUY = 5, TUT_DONE = 6;
+const tutLazyOnly = () => !!state.tut && state.tut.step < TUT_OPEN;   // 폴짝을 모으는 동안은 느긋한 양만 나와요
+function skipTutorial() { state.meta.tutorialDone = true; state.tut = null; for (const s of state.sheep) s.frozen = false; saveGame(); }
+
+// 고정된 양 n마리를 플레이어 앞(울타리 쪽)에 놓아요
+function placeTutorialSheep(n) {
+  const p = state.player, spots = CY().tutorial.sheepSpots;
+  for (let i = 0; i < n; i++) {
+    const o = spots[i % spots.length];
+    const s = new Sheep(Math.min(p.x + o[0], C.fieldBounds.right - 40), p.y + o[1], "lazy");
+    s.frozen = true;
+    state.sheep.push(s);
+  }
+}
+// 남은 폴짝만큼의 고정된 양이 늘 있게 해요 (튕기거나 멀어져도 5개를 못 채우는 일이 없도록)
+function tutorialTopUp() {
+  const need = Math.max(1, CY().tutorial.hopGoal - state.run.jjalpjjak);
+  const have = state.sheep.filter(s => s.frozen && (s.isField() || s.state === "held" || (s.state === "flying" && s.fl && (!s.fl.over || !s.fl.crossed)))).length;   // 아직 울타리를 안 넘은 비행 중인 양도 세요
+  if (have < need) placeTutorialSheep(need - have);
+}
+
+function updateTutorial(dt) {
+  const t = state.tut, r = state.run, p = state.player;
+  if (!t || !r || !p) return;
+  const T = CY().tutorial;
+  if (t.step === 0) {                                              // 이동
+    if (t.px != null) t.moved += Math.hypot(p.x - t.px, p.y - t.py);
+    t.px = p.x; t.py = p.y;
+    if (t.moved >= T.moveDist) t.step = 1;
+  } else if (t.step === 1) {                                       // 집기
+    if (p.carried.length) t.step = 2;
+  } else if (t.step === 2) {                                       // 첫 양 넘기기
+    if (state.hop >= 1) t.step = TUT_HOPS;
+  } else if (t.step === TUT_HOPS) {                                // 폴짝 모으기
+    if (r.jjalpjjak >= T.hopGoal) { t.step = TUT_OPEN; for (const s of state.sheep) s.frozen = false; }   // 고정을 풀어요
+  } else if (t.step === TUT_OPEN) {                                // 업그레이드 창 열기
+    if (state.panelOpen) t.step = TUT_BUY;
+  } else if (t.step === TUT_BUY) {                                 // 던지기 사기
+    if (r.owned[0] > 0) { t.step = TUT_DONE; t.t = 0; state.meta.tutorialDone = true; saveGame(); }
+    else if (!state.panelOpen) t.step = TUT_OPEN;                  // 창을 닫으면 다시 열라고 알려요
+  } else {                                                         // 마무리 문구를 잠깐 보여 주고 끝
+    t.t += dt;
+    if (t.t >= T.doneTime) state.tut = null;
+  }
+}
+
 // ---------- 판의 흐름 ----------
 const makePeople = () => CY().people.map(need => ({ need, gauge: 0, asleep: false }));
 function newRun() {
@@ -189,8 +241,11 @@ function resetWorld() {
   state.keys = {}; state.paused = false; state.endingPending = false;
 }
 
-function startCycle(fresh) {          // fresh: 새 판(환생 뒤), false: 저장된 판 이어하기
+function startCycle(fresh, replayTutorial) {          // fresh: 새 판(환생 뒤), false: 저장된 판 이어하기. replayTutorial: 새 게임이면 튜토리얼도 다시
   if (fresh || !state.run) newRun();
+  if (replayTutorial) state.meta.tutorialDone = false;
+  if (state.run.owned[0] > 0) state.meta.tutorialDone = true;     // 이미 던지기를 샀다면 튜토리얼은 끝난 걸로 봐요
+  state.tut = state.meta.tutorialDone ? null : { step: 0, moved: 0, t: 0, px: null, py: null };   // init()보다 먼저 정해야 처음 양이 느긋한 양으로만 깔려요
   resetWorld();
   state.tab = "devices"; state.panelOpen = false;
   applyStats();
@@ -201,6 +256,7 @@ function startCycle(fresh) {          // fresh: 새 판(환생 뒤), false: 저�
 
 function goTitle() {
   if (state.run) saveGame();
+  state.tut = null;                     // 이어하기를 누르면 다시 정해져요
   state.panelOpen = false;
   resetWorld(); applyStats(); init();   // 시작 화면 뒤의 들판 (진행 중인 판이 있어도 양만 새로 뿌려요)
   state.phase = "title";
@@ -212,6 +268,7 @@ function finishRun() {                // 10명이 모두 잠들었어요: 기록
   const t = state.run.elapsed, m = state.meta;
   const isNew = m.bestTime == null || t < m.bestTime;
   m.cycles += 1;
+  m.tutorialDone = true; state.tut = null;
   if (isNew) m.bestTime = t;
   state.ending = { time: t, best: m.bestTime, newRecord: isNew, cycle: m.cycles, kulkul: CY().people.length };
   state.run = null;                   // 진행 중인 판 저장은 지워요 (쿨쿨, 회차, 기록만 남아요)
@@ -224,6 +281,7 @@ function finishRun() {                // 10명이 모두 잠들었어요: 기록
 function updateCycle(dt) {
   const r = state.run;
   if (!r) return;
+  updateTutorial(dt);
   if (!state.endingPending) {
     r.elapsed += dt;                                      // 클리어 시간은 마지막 사람이 잠든 순간에 멈춰요
     CY().devices.forEach((d, i) => {
@@ -271,7 +329,7 @@ function update(dt) {
   // 활성 공간 밖의 들판 양은 사라져요
   const act = activeRect();
   // 건너편에 넘어간 양도 같은 규칙이에요. 시야에서 멀어지면 사라져서 내 시야 근처에만 남아요
-  state.sheep = state.sheep.filter(s => !(s.isField() || s.state === "landed") || inRect(s.x, s.y, act));
+  state.sheep = state.sheep.filter(s => !(s.isField() || s.state === "landed") || inRect(s.x, s.y, act) || (s.frozen && s.isField()));   // 고정된 양은 멀어져도 안 사라져요
 
   // 활성 공간 안 양이 최대 수보다 적으면, 시야 밖 ~ 활성 공간 안에서 새 양이 나타나요
   // 어떤 종류를 만들지는 종류별 목표 마릿수에서 모자란 쪽으로 골라요
@@ -279,7 +337,8 @@ function update(dt) {
     (s.state === "flying" && !s.fl.over));
   const count = pool.length;
   state.spawnTimer -= dt;
-  if (count < state.stats.maxSheep && state.spawnTimer <= 0) {
+  if (tutLazyOnly()) tutorialTopUp();                    // 튜토리얼 초반: 고정된 양만 쓰고 새 양은 안 나와요
+  if (!tutLazyOnly() && count < state.stats.maxSheep && state.spawnTimer <= 0) {
     const spot = pickOffscreenSpot();
     if (spot) {
       spawnSheepAt(spot.x, spot.y, pickKindToSpawn(pool));

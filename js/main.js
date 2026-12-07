@@ -26,7 +26,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const GAME_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", ]);
-const MENU_KEYS = { Digit1: 0, Numpad1: 0, Digit2: 1, Numpad2: 1 };
+const MENU_KEYS = { Digit1: 0, Numpad1: 0, Digit2: 1, Numpad2: 1, Digit3: 2, Numpad3: 2 };
 window.addEventListener("keydown", e => {
   const code = e.code, ph = state.phase, confirm = code === "Enter" || code === "Space";
   setInputMode("kbm");
@@ -38,10 +38,17 @@ window.addEventListener("keydown", e => {
       else if (state.panelOpen) state.panelOpen = false;       // 열린 창부터 닫아요
       else state.paused = true;
     } else if (ph === "skills") goTitle();
+    else if (ph === "title" && state.confirmNew) state.confirmNew = false;
     return;
   }
   if (ph === "title") {
-    if (code in MENU_KEYS) { e.preventDefault(); runMenu(menuItems()[MENU_KEYS[code]].id); }
+    if (state.confirmNew) {                        // 확인 창: 1 새로 시작, 2 취소 (Enter와 Space는 받지 않아요)
+      e.preventDefault();
+      if (!e.repeat && (code === "Digit1" || code === "Numpad1")) { state.confirmNew = false; startCycle(true, true); }
+      else if (!e.repeat && (code === "Digit2" || code === "Numpad2")) state.confirmNew = false;
+      return;
+    }
+    if (code in MENU_KEYS) { e.preventDefault(); const it = menuItems()[MENU_KEYS[code]]; if (it) runMenu(it.id); }
     else if (confirm) { e.preventDefault(); if (!e.repeat) runMenu("cycle"); }
     return;
   }
@@ -96,7 +103,16 @@ canvas.addEventListener("pointerdown", e => {
   const ph = state.phase, left = e.button === 0;
   const framed = ph === "title" || ph === "skills" || state.paused;        // 1280x720 틀로 그린 화면은 틀 안 좌표로 판정해요
   const mx = state.mouse.x - (framed ? UI.ox : 0), my = state.mouse.y - (framed ? UI.oy : 0);
-  if (ph === "title") { if (left) menuItems().forEach((it, i) => { if (hitRect(menuRect(i), mx, my)) runMenu(it.id); }); return; }
+  if (ph === "title") {
+    if (!left) return;
+    if (state.confirmNew) {
+      if (hitRect(confirmRect(0), mx, my)) { state.confirmNew = false; startCycle(true, true); }
+      else if (hitRect(confirmRect(1), mx, my)) state.confirmNew = false;
+      return;
+    }
+    menuItems().forEach((it, i) => { if (hitRect(menuRect(i), mx, my)) runMenu(it.id); });
+    return;
+  }
   if (ph === "ending") { if (left && endingReady()) openSkills("ending"); return; }
   if (ph === "skills") { if (left) skillClick(mx, my); return; }
   if (state.paused) {
@@ -107,6 +123,7 @@ canvas.addEventListener("pointerdown", e => {
     }
     return;
   }
+  if (tutSkipHit(mx, my)) { if (left) skipTutorial(); return; }       // 튜토리얼 건너뛰기
   // 버튼과 열린 창 위의 클릭은 게임 입력이 아니에요
   if (hitRect(SET_BTN, mx, my)) { if (left) { state.paused = true; state.player.touchCancel(); } return; }
   if (hitRect(UPG_BTN, mx, my)) { if (left) togglePanel(); return; }
@@ -145,11 +162,11 @@ function updateCursor() {
   const ph = state.phase, framed = ph === "title" || ph === "skills" || state.paused;
   const mx = state.mouse.x - (framed ? UI.ox : 0), my = state.mouse.y - (framed ? UI.oy : 0);
   let p = false;
-  if (ph === "title") p = menuItems().some((_, i) => hitRect(menuRect(i), mx, my));
+  if (ph === "title") p = state.confirmNew ? [0, 1].some(i => hitRect(confirmRect(i), mx, my)) : menuItems().some((_, i) => hitRect(menuRect(i), mx, my));
   else if (ph === "skills") p = PERM_KEYS.some((_, i) => hitRect(skillRow(i), mx, my)) || skillButtons().some(b => hitRect(b, mx, my));
   else if (state.paused) p = [0, 1].some(i => hitRect(pauseRect(i), mx, my)) || hitRect(MODE_TOGGLE, mx, my);
   else if (ph === "playing")
-    p = hitRect(UPG_BTN, mx, my) || hitRect(SET_BTN, mx, my) || (state.panelOpen && (hitRect(WIN_CLOSE, mx, my) ||
+    p = tutSkipHit(mx, my) || hitRect(UPG_BTN, mx, my) || hitRect(SET_BTN, mx, my) || (state.panelOpen && (hitRect(WIN_CLOSE, mx, my) ||
       [0, 1].some(i => hitRect(tabRect(i), mx, my)) || [0, 1, 2, 3].some(i => hitRect(panelRow(i), mx, my))));
   canvas.style.cursor = p ? "pointer" : "default";
 }

@@ -278,6 +278,7 @@ class Sheep {
     this.rest = 0; this.moving = false; this.leaving = false; this.landedAt = 0; this.fade = 0;
     this.breath = rand(0, 6);
     this.black = false;     // 검은 양: 넘기면 졸음이 내려가요 (cycle 모드에서만 나와요). 성격은 그대로예요
+    this.frozen = false;    // 튜토리얼 초반: 도망가지도 돌아다니지도 않고 제자리에 서 있어요
   }
 
   pickable() {
@@ -374,6 +375,8 @@ class Sheep {
 
     if (this.stun > 0) {
       // 놀라서 잠깐 멈춤
+    } else if (this.frozen) {
+      this.state = "idle";                                  // 고정된 양: 가까이 가도 도망가지 않아요
     } else if (fleeing) {
       this.state = "flee";
       let ax = dxp / (dp || 1), ay = dyp / (dp || 1);
@@ -539,15 +542,16 @@ function activeRect() {
 const inRect = (x, y, r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 
 function spawnSheepAt(x, y, kind) {
-  kind = kind || SHEEP_KINDS[Math.floor(Math.random() * SHEEP_KINDS.length)];
+  kind = kind || (tutLazyOnly() ? "lazy" : SHEEP_KINDS[Math.floor(Math.random() * SHEEP_KINDS.length)]);
   const s = new Sheep(x, y, kind);
-  s.black = Math.random() < C.cycle.blackRatio;
+  s.black = !state.tut && Math.random() < C.cycle.blackRatio;          // 튜토리얼 동안에는 검은 양이 안 나와요
   state.sheep.push(s);
 }
 
 // 종류별 목표 마릿수: maxSheep × 구성 비율 (합이 maxSheep이 되도록 반올림해요)
 function sheepTargets() {
   const total = state.stats.maxSheep;
+  if (tutLazyOnly()) return { lazy: total, timid: 0, spinner: 0 };     // 튜토리얼: 폴짝 5개를 모을 때까지 느긋한 양만
   const level = Math.round((state.stats.moveSpeed - 1) / C.speedStep);      // 스피드 업그레이드 단계
   // 겁 많은 양 비율은 스피드 단계 0/2/4에서 5/20/30%이고 사이는 직선. 나머지는 느긋 : 빙글빙글
   const tr = C.cycle.timidRatio;
@@ -615,6 +619,7 @@ function init() {
   state.player = new Player();
   state.cam.x = camTargetX();
   state.cam.y = state.player.y - (C.horizon + C.height) / 2;
+  if (tutLazyOnly()) { placeTutorialSheep(Math.max(1, C.cycle.tutorial.hopGoal - state.run.jjalpjjak)); return; }   // 튜토리얼: 고정된 양만
   // 처음 양의 80%는 시야 안(들판 영역), 나머지 20%는 시야 밖 활성 공간에 둬요.
   // 시야 안 양은 플레이어 바로 옆(100px 안)에는 두지 않아요
   const v = viewRect();

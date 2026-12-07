@@ -23,9 +23,11 @@ const state = {
 
   // ---------- 2단계 ----------
   paused: false,            // 일시정지 메뉴가 떠 있는지
+  confirmNew: false,        // 시작 화면에서 "새 게임" 확인 창이 떠 있는지
   run: null,                 // 진행 중인 판 { elapsed, jjalpjjak, owned[], autoAcc[], upgrades{} }. 없으면 null
   people: [],                // 사람 10명 { need, gauge, asleep }
-  meta: { kulkul: 0, perm: { sleep: 0, discount: 0, start: 0 }, cycles: 0, bestTime: null }, // 환생해도 남는 것들
+  tut: null,                 // 튜토리얼 진행 { step, moved, t }. 안 하는 중이면 null
+  meta: { kulkul: 0, perm: { sleep: 0, discount: 0, start: 0 }, cycles: 0, bestTime: null, tutorialDone: false }, // 환생해도 남는 것들
   tab: "devices",            // 패널 탭: "devices"(수단) / "upgrades"(강화)
   panelOpen: false,          // 업그레이드 창이 열려 있는지 (열어도 게임은 계속 돌아가요)
   panelFlash: {},            // 구매한 줄이 반짝이는 시간

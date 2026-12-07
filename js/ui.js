@@ -115,12 +115,14 @@ function menuItems() {
     { id: "cycle", label: state.run ? "이어하기" : "시작",
       sub: state.run ? `${asleepCount()} / ${n}명 잠듦 · ${fmtTime(state.run.elapsed)}`
         : (state.meta.cycles ? `${state.meta.cycles}번 클리어 · 사람 ${n}명을 모두 재워요` : `사람 ${n}명을 모두 재워요`) },
+    ...(state.run ? [{ id: "newgame", label: "새 게임", sub: "지금 판을 버리고 처음부터 시작해요" }] : []),   // 진행 중인 판이 있을 때만
     { id: "skills", label: "영구 스킬", sub: `쿨쿨 ${state.meta.kulkul}` },
   ];
 }
 function menuRect(i) { return { x: 370, y: 300 + i * 88, w: 540, h: 72 }; }
 function runMenu(id) {
   if (id === "cycle") startCycle(false);
+  else if (id === "newgame") state.confirmNew = true;      // 바로 지우지 않고 확인부터 물어요
   else openSkills("title");
 }
 
@@ -132,8 +134,30 @@ function drawTitleMenu(ctx) {
     drawButton(ctx, r, it.label, it.sub, hitRect(r, umx(), umy()), i === 0);
     txt(ctx, String(i + 1), r.x + 28, r.y + 44, 24, COLORS.yellow);       // 숫자 키로도 고를 수 있어요
   });
-  txt(ctx, "1 / 2 키로도 고를 수 있어요", 640, 520, 16, "rgba(255,255,255,0.55)", "center", "normal");
+  const mi = menuItems().length;
+  txt(ctx, mi === 3 ? "1 / 2 / 3 키로도 고를 수 있어요" : "1 / 2 키로도 고를 수 있어요", 640, 520 + (mi - 2) * 88, 16, "rgba(255,255,255,0.55)", "center", "normal");
   drawControlBar(ctx, 640, 720);
+  if (state.confirmNew) drawConfirmNew(ctx);
+}
+
+// ---------- 새 게임 확인 창 ----------
+function confirmRect(i) { return { x: 380 + i * 280, y: 414, w: 240, h: 64 }; }
+function drawConfirmNew(ctx) {
+  ctx.fillStyle = "rgba(10,16,32,0.88)"; ctx.fillRect(-UI.ox, -UI.oy, C.width, C.height);
+  ctx.fillStyle = "rgba(42,47,82,0.96)";
+  ctx.beginPath(); ctx.roundRect(300, 230, 680, 290, 16); ctx.fill();
+  ctx.strokeStyle = COLORS.yellow; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.roundRect(300, 230, 680, 290, 16); ctx.stroke();
+  txt(ctx, "새 게임을 시작할까요?", 640, 292, 34, COLORS.white);
+  txt(ctx, "지금 판을 버리고 처음부터 시작해요", 640, 338, 19, COLORS.white, "center", "normal");
+  txt(ctx, "폴짝, 수단, 강화가 사라져요. 영구 스킬과 쿨쿨은 그대로예요", 640, 368, 16, "rgba(255,255,255,0.65)", "center", "normal");
+  ["새로 시작", "취소"].forEach((label, i) => {
+    const r = confirmRect(i);
+    drawButton(ctx, r, label, null, hitRect(r, umx(), umy()), i === 1);       // 실수를 줄이려고 취소 쪽이 눈에 띄어요
+    txt(ctx, String(i + 1), r.x + 24, r.y + 40, 20, COLORS.yellow);
+  });
+  txt(ctx, "튜토리얼도 처음부터 다시 나와요", 640, 394, 16, COLORS.yellow, "center", "normal");
+  txt(ctx, "Esc로도 취소할 수 있어요", 640, 504, 14, "rgba(255,255,255,0.55)", "center", "normal");
 }
 
 // ---------- 일시정지 ----------
@@ -453,6 +477,86 @@ function drawSkills(ctx) {
   if (!state.run) txt(ctx, "다시 시작하면 폴짝, 수단, 강화가 처음으로 돌아가요", 640, 656, 16, "rgba(255,255,255,0.55)", "center", "normal");
 }
 
+// ---------- 튜토리얼 안내 ----------
+// 안내 띠는 하늘 아래 가운데에 떠요. 업그레이드 창이 열려 있으면 창을 피해요
+function tutLayout() {
+  const W = C.width, H = C.height, h = 106;
+  let x, y = 176, w;
+  if (state.panelOpen && W < 1000) { x = 20; w = W - 40; y = Math.min(WIN.y + WIN.h + 10, H - h - 8); }   // 좁은 화면: 창 아래로
+  else { const avail = state.panelOpen ? WIN.x : W; w = Math.min(600, avail - 24); x = (avail - w) / 2; }
+  return { box: { x, y, w, h }, skip: { x: x + w - 92, y: y + 8, w: 84, h: 26 } };
+}
+function tutSkipHit(mx, my) { return !!state.tut && state.tut.step < TUT_DONE && hitRect(tutLayout().skip, mx, my); }
+
+// 띄어쓰기 기준으로 줄을 나눠요
+function wrapLines(ctx, s, maxW) {
+  ctx.font = "normal 15px 'Courier New', monospace";
+  const out = []; let line = "";
+  for (const word of s.split(" ")) {
+    const t = line ? line + " " + word : word;
+    if (line && ctx.measureText(t).width > maxW) { out.push(line); line = word; } else line = t;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+// 눌러야 할 곳을 깜빡이는 노란 테두리로 알려요
+function tutPulse(ctx, r, rad) {
+  ctx.save();
+  ctx.globalAlpha = 0.45 + 0.55 * Math.abs(Math.sin(state.time * 5));
+  ctx.strokeStyle = COLORS.yellow; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.roundRect(r.x - 5, r.y - 5, r.w + 10, r.h + 10, rad); ctx.stroke();
+  ctx.restore();
+}
+
+// 집기 단계: 가장 가까운 느긋한 양 머리 위에 화살표 (월드 좌표, 카메라 안에서 그려요)
+function drawTutorialWorld(ctx) {
+  const t = state.tut;
+  if (!t || t.step !== 1) return;
+  const p = state.player, v = viewRect();
+  let best = null, bd = Infinity;
+  for (const s of state.sheep) {
+    if (s.kind !== "lazy" || s.black || !s.isField() || !inRect(s.x, s.y, v)) continue;
+    const d = Math.hypot(s.x - p.x, s.y - p.y);
+    if (d < bd) { bd = d; best = s; }
+  }
+  if (!best) return;
+  const x = best.x, y = best.y - 58 + Math.sin(state.time * 6) * 5;
+  ctx.save();
+  ctx.fillStyle = COLORS.yellow; ctx.strokeStyle = "#1a1f3a"; ctx.lineWidth = 2; ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.moveTo(x, y + 14); ctx.lineTo(x - 11, y - 6); ctx.lineTo(x + 11, y - 6); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+function drawTutorial(ctx) {
+  const t = state.tut;
+  if (!t) return;
+  const T = CY().tutorial, st = T.steps[t.step], last = t.step === TUT_DONE;
+  if (t.step === TUT_HOPS) tutPulse(ctx, { x: 14, y: 10, w: 176, h: 54 }, 14);                       // 폴짝 숫자
+  else if (t.step === TUT_OPEN) tutPulse(ctx, UPG_BTN, UPG_BTN.w / 2 + 5);                             // 업그레이드 버튼
+  else if (t.step === TUT_BUY && state.panelOpen) tutPulse(ctx, state.tab === "devices" ? panelRow(0) : tabRect(0), 12);
+  const L = tutLayout(), b = L.box, n = Math.min(state.run.jjalpjjak, T.hopGoal);
+  const sub = ((state.inputMode === "touch" ? st.touch : st.kbm) || st.all).replace("{n}", n).replace("{goal}", T.hopGoal);
+  ctx.save();
+  ctx.globalAlpha = last ? clamp((T.doneTime - t.t) / 0.5, 0, 1) : 1;
+  ctx.fillStyle = "rgba(10,16,32,0.9)";
+  ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 14); ctx.fill();
+  ctx.strokeStyle = COLORS.yellow; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 14); ctx.stroke();
+  txt(ctx, st.title, b.x + 18, b.y + 34, 22, COLORS.yellow, "left");
+  wrapLines(ctx, sub, b.w - 36).slice(0, 3).forEach((ln, i) => txt(ctx, ln, b.x + 18, b.y + 62 + i * 20, 15, "rgba(255,255,255,0.9)", "left", "normal"));
+  if (!last) {
+    const s = L.skip, hov = hitRect(s, state.mouse.x, state.mouse.y);
+    ctx.fillStyle = hov ? "rgba(245,196,81,0.22)" : "rgba(255,255,255,0.08)";
+    ctx.beginPath(); ctx.roundRect(s.x, s.y, s.w, s.h, 8); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(s.x, s.y, s.w, s.h, 8); ctx.stroke();
+    txt(ctx, "건너뛰기", s.x + s.w / 2, s.y + 18, 13, COLORS.white, "center", "normal");
+  }
+  ctx.restore();
+}
+
 // 화면 단계에 따라 덮어 그리는 화면
 function drawScreens(ctx) {
   if (state.phase === "ending") { drawEnding(ctx); return; }
@@ -508,8 +612,9 @@ function render(ctx) {
 
   Particles.drawPopups(ctx);
   drawAutoFx(ctx);
+  if (state.phase === "playing" && state.run) drawTutorialWorld(ctx);
   ctx.restore();
   // HUD는 플레이 중에만 보여요 (사람 게이지, 업그레이드 버튼과 창도 같이)
-  if (state.phase === "playing" && state.run) { drawCycleHUD(ctx); drawPeopleBars(ctx); drawSticks(ctx); drawGearButton(ctx); drawUpgradeButton(ctx); drawPanel(ctx); }
+  if (state.phase === "playing" && state.run) { drawCycleHUD(ctx); drawPeopleBars(ctx); drawSticks(ctx); drawGearButton(ctx); drawUpgradeButton(ctx); drawPanel(ctx); drawTutorial(ctx); }
   drawScreens(ctx);
 }
