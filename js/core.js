@@ -28,7 +28,9 @@ const state = {
   game: null,                // 진행 중인 게임 { elapsed, jjalpjjak, kulkul, asleep, gauge, up{}, autoOn, finished }. 없으면 null
   tutorialDone: false,       // 튜토리얼을 마쳤는지 (저장돼요)
   tut: null,                 // 튜토리얼 진행 { step, moved, t }. 안 하는 중이면 null
-  tab: "throw",              // 업그레이드 창 탭 (CONFIG.game.tabs의 id)
+  tab: "boost",              // 업그레이드 창 탭 (CONFIG.game.tabs의 id)
+  panelScroll: 0,            // 업그레이드 목록을 스크롤한 만큼 (창 안쪽 좌표)
+  panelDrag: null,           // 목록을 끌고 있는 손가락/마우스
   panelOpen: false,          // 업그레이드 창이 열려 있는지 (열어도 게임은 계속 돌아가요)
   panelFlash: {},            // 구매한 줄이 반짝이는 시간
   panelSel: null,            // 터치에서 한 번 눌러 설명을 열어 둔 업그레이드 (한 번 더 누르면 사요)

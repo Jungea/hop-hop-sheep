@@ -55,8 +55,12 @@ window.addEventListener("keydown", e => {
   if (state.paused) { if (code === "Enter" && !e.repeat) state.paused = false; return; }
   // 업그레이드 창: Tab으로 열고 닫기, Q / E로 탭 바꾸기(닫혀 있으면 같이 열려요)
   if (code === "Tab") { e.preventDefault(); if (!e.repeat) togglePanel(); return; }
-  if (code === "KeyQ") { state.tab = C.game.tabs[0].id; state.panelSel = null; state.panelOpen = true; return; }
-  if (code === "KeyE") { state.tab = C.game.tabs[1].id; state.panelSel = null; state.panelOpen = true; return; }
+  if (code === "KeyQ") { state.tab = panelTabs()[0][0]; state.panelSel = null; state.panelScroll = 0; state.panelOpen = true; return; }
+  if (code === "KeyE") {                              // 탭이 둘 이상이면 두 번째 탭, 하나뿐이면 목록 맨 아래
+    state.panelSel = null; state.panelOpen = true;
+    if (panelTabs()[1]) { state.tab = panelTabs()[1][0]; state.panelScroll = 0; } else state.panelScroll = panelMaxScroll();
+    return;
+  }
   if (code === "KeyR") { if (!e.repeat) toggleAutoThrow(); return; }          // 자동 던지기 ON/OFF (산 뒤에)
   if (GAME_KEYS.has(code)) e.preventDefault();
   state.keys[code] = true;
@@ -93,7 +97,20 @@ window.addEventListener("pointermove", e => {
   if (e.pointerType === "mouse") setInputMode("kbm");
   updateMouse(e);
   for (const k of ["move", "aim"]) if (sticks[k].id === e.pointerId) setStick(k, e);
+  const d = state.panelDrag;                          // 업그레이드 목록 끌기 (조금 움직이면 스크롤, 그대로 떼면 눌림)
+  if (d && d.id === e.pointerId) {
+    const dy = state.mouse.y - d.y0;
+    if (Math.abs(dy) > 10) d.moved = true;
+    if (d.moved) state.panelScroll = clamp(d.s0 - dy / PANEL.s, 0, panelMaxScroll());
+  }
 });
+canvas.addEventListener("wheel", e => {               // PC: 휠로 업그레이드 목록 스크롤
+  if (!state.panelOpen || state.phase !== "playing" || state.paused) return;
+  updateMouse(e);
+  if (!hitRect(WIN, pmx(), pmy())) return;
+  e.preventDefault();
+  panelScrollBy(e.deltaY / PANEL.s * 0.6);
+}, { passive: false });
 canvas.addEventListener("pointerdown", e => {
   setInputMode(e.pointerType !== "mouse" ? "touch" : "kbm");
   const touch = state.inputMode === "touch";       // 모드를 직접 골랐다면 마우스도 손가락처럼 쓸 수 있어요
@@ -126,7 +143,7 @@ canvas.addEventListener("pointerdown", e => {
   // 버튼과 열린 창 위의 클릭은 게임 입력이 아니에요
   if (hitRect(SET_BTN, mx, my)) { if (left) { state.paused = true; state.player.touchCancel(); } return; }
   if (hitRect(UPG_BTN, mx, my)) { if (left) togglePanel(); return; }
-  if (state.panelOpen && hitRect(WIN, pmx(), pmy())) { if (left) panelClick(pmx(), pmy()); return; }
+  if (state.panelOpen && hitRect(WIN, pmx(), pmy())) { if (left) state.panelDrag = { id: e.pointerId, y0: state.mouse.y, s0: state.panelScroll, moved: false, mx: pmx(), my: pmy() }; return; }
   if (left && houseClick(mx, my)) return;            // 하늘 집의 켜진 창문을 눌렀어요
   if (touch) {                                       // 조이스틱을 잡아요 (두 손가락으로 둘 다 동시에 가능)
     if (!left) return;
@@ -140,6 +157,8 @@ canvas.addEventListener("pointerdown", e => {
   else if (e.button === 2) state.player.onRightClick();
 });
 function pointerEnd(e) {
+  const d = state.panelDrag;
+  if (d && d.id === e.pointerId) { state.panelDrag = null; if (!d.moved && e.type === "pointerup") panelClick(d.mx, d.my); return; }
   const p = state.player, playing = state.phase === "playing" && !state.paused;
   if (state.inputMode === "touch") {
     for (const k of ["move", "aim"]) {
@@ -166,7 +185,7 @@ function updateCursor() {
   else if (state.paused) p = [0, 1].some(i => hitRect(pauseRect(i), mx, my)) || hitRect(MODE_TOGGLE, mx, my) || hitRect(CONTROLS_TOGGLE, mx, my);
   else if (ph === "playing")
     p = tutSkipHit(mx, my) || hitRect(UPG_BTN, mx, my) || hitRect(SET_BTN, mx, my) || (state.panelOpen && (hitRect(WIN_CLOSE, pmx(), pmy()) ||
-      [0, 1].some(i => hitRect(tabRect(i), pmx(), pmy())) || [0, 1, 2, 3, 4, 5].some(i => panelHit(i, pmx(), pmy()) || (panelKeys(state.tab)[i] === "autoThrow" && upLevel("autoThrow") > 0 && hitRect(panelSwitch(i), pmx(), pmy())))));
+      (hasTabs() && panelTabs().some((_, i) => hitRect(tabRect(i), pmx(), pmy()))) || panelKeys(state.tab).some((k, i) => panelHit(i, pmx(), pmy()) || (k === "autoThrow" && upLevel("autoThrow") > 0 && inView(pmy()) && hitRect(panelSwitch(i), pmx(), pmy())))));
   canvas.style.cursor = p ? "pointer" : "default";
 }
 

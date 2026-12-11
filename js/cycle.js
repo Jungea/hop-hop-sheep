@@ -224,7 +224,7 @@ function startGame(fresh, replayTutorial) {
   state.tut = state.tutorialDone ? null : { step: 0, moved: 0, t: 0, px: null, py: null };   // init()보다 먼저 정해야 처음 양이 일반 양으로만 깔려요
   resetWorld();
   state.gaugeShown = state.game.gauge; state.gaugeWrap = false; state.gaugeFlash = 0;
-  state.tab = CY().tabs[0].id; state.panelOpen = false;
+  state.tab = CY().tabs[0].id; state.panelScroll = 0; state.panelDrag = null; state.panelOpen = false;
   applyStats();
   init();
   state.phase = "playing";
