@@ -146,8 +146,8 @@ function addSleep(amount) {
 const houseHeight = i => 28 + Math.round(((i * 7) % 5) * 1.5);
 function houseWindowLit(i) {
   if (state.time < (state.houseOff[i] || 0)) return false;
-  const slot = Math.floor(state.time * 0.3 + hash2(i, 7) * 20);
-  return hash2(i, slot) > 0.35;
+  const W = CY().windowTap, slot = Math.floor(state.time / W.slotTime + hash2(i, 7) * 20);
+  return hash2(i, slot) < W.litChance;                    // 대부분 꺼져 있고, 가끔 한 칸 길이만큼 켜져요
 }
 function houseClick(mx, my) {
   const g = state.game;

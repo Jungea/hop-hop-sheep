@@ -125,7 +125,8 @@ const CONFIG = {
     },
 
     // 하늘의 집 창문: 켜진 창문을 누르면 졸음이 조금 차고, 그 창문은 한동안 꺼져요
-    windowTap: { gain: 0.1, offTime: [6, 12] },   // gain: 한 번에 차는 졸음(%), offTime: 누른 뒤 꺼져 있는 시간(초) [최소, 최대]
+    windowTap: { gain: 0.1, offTime: [6, 12], slotTime: 4, litChance: 0.08 },   // gain: 한 번에 차는 졸음(%), offTime: 누른 뒤 꺼져 있는 시간(초) [최소, 최대]
+                                                                               // slotTime: 창문이 켜지고 꺼질지 새로 정하는 간격(초), litChance: 그때 켜질 확률 (낮을수록 짧게, 가끔만 켜져요)
     // 왼쪽 아래 쿨타임 스킬 칸. 지속 시간과 쿨타임 숫자가 엑셀에 없어서, 지금은 잠긴 칸만 보여 줘요
     skills: [
       { id: "dash", name: "대시", key: "1" }, { id: "accel", name: "가속", key: "2" },
