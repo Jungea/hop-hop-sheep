@@ -302,52 +302,16 @@ function drawUpgradeTip(ctx) {
 }
 function toggleAutoThrow() { if (state.game && upLevel("autoThrow") > 0) { state.game.autoOn = !state.game.autoOn; saveGame(); } }
 
+// 업그레이드 아이콘은 icons/ 폴더의 SVG 파일이에요 (파일 이름 = 업그레이드 id). 한 번만 불러와서 계속 써요
+const UPGRADE_ICONS = {};
+function upgradeIcon(id) {
+  if (!UPGRADE_ICONS[id]) { const im = new Image(); im.src = "icons/" + id + ".svg"; UPGRADE_ICONS[id] = im; }
+  return UPGRADE_ICONS[id];
+}
+Object.keys(CONFIG.game.upgrades).forEach(upgradeIcon);                // 시작할 때 모두 미리 불러와요 (탭을 바꿔도 안 비어요)
 function drawPanelIcon(ctx, id, cx, cy) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.strokeStyle = COLORS.white; ctx.fillStyle = COLORS.white; ctx.lineWidth = 2.5; ctx.lineCap = "round"; ctx.lineJoin = "round";
-  ctx.beginPath();
-  if (id === "throw") {                       // 손으로 던지는 포물선
-    ctx.arc(-12, 10, 5, 0, Math.PI * 2);
-    ctx.moveTo(-6, 4); ctx.quadraticCurveTo(4, -22, 18, 6);
-  } else if (id === "seesaw") {               // 받침 삼각형 + 기운 널
-    ctx.moveTo(-6, 16); ctx.lineTo(0, 6); ctx.lineTo(6, 16); ctx.closePath();
-    ctx.moveTo(-18, 12); ctx.lineTo(18, -4);
-  } else if (id === "sling") {                // Y자 새총
-    ctx.moveTo(0, 17); ctx.lineTo(0, 3); ctx.lineTo(-9, -12); ctx.moveTo(0, 3); ctx.lineTo(9, -12);
-    ctx.moveTo(-9, -12); ctx.lineTo(9, -12);
-  } else if (id === "catapult") {             // 바퀴 + 팔
-    ctx.arc(-6, 12, 5, 0, Math.PI * 2);
-    ctx.moveTo(-14, 6); ctx.lineTo(10, 6); ctx.moveTo(-4, 6); ctx.lineTo(14, -14);
-  } else if (id === "speed") {                // >>
-    ctx.moveTo(-14, -12); ctx.lineTo(-2, 0); ctx.lineTo(-14, 12);
-    ctx.moveTo(2, -12); ctx.lineTo(14, 0); ctx.lineTo(2, 12);
-  } else if (id === "carry") {                // 쌓인 양
-    ctx.arc(0, 9, 7, 0, Math.PI * 2); ctx.moveTo(7, -3); ctx.arc(0, -3, 7, 0, Math.PI * 2);
-    ctx.moveTo(7, -15); ctx.arc(0, -15, 7, 0, Math.PI * 2);
-  } else if (id === "range") {                // 끝이 있는 화살표
-    ctx.moveTo(-16, 0); ctx.lineTo(14, 0); ctx.moveTo(6, -8); ctx.lineTo(14, 0); ctx.lineTo(6, 8);
-    ctx.moveTo(16, -10); ctx.lineTo(16, 10);
-  } else if (id === "hopUp") {                 // 위로 오르는 화살표 + 바닥선
-    ctx.moveTo(0, 15); ctx.lineTo(0, -13); ctx.moveTo(-9, -4); ctx.lineTo(0, -13); ctx.lineTo(9, -4);
-    ctx.moveTo(-8, 15); ctx.lineTo(8, 15);
-  } else if (id === "batch") {                 // 나란히 선 양 세 마리 + 화살표
-    ctx.moveTo(-9, 10); ctx.arc(-14, 10, 5, 0, Math.PI * 2);
-    ctx.moveTo(5, 10); ctx.arc(0, 10, 5, 0, Math.PI * 2);
-    ctx.moveTo(19, 10); ctx.arc(14, 10, 5, 0, Math.PI * 2);
-    ctx.moveTo(-14, -8); ctx.lineTo(14, -8); ctx.moveTo(8, -14); ctx.lineTo(14, -8); ctx.lineTo(8, -2);
-  } else if (id === "autoThrow") {             // 돌아가는 화살표
-    ctx.arc(0, 0, 12, 0.8, 5.6);
-    ctx.moveTo(4, -9); ctx.lineTo(10, -8); ctx.lineTo(12, -14);
-  } else if (id === "sleepUp") {               // 달
-    drawIcon(ctx, MOON_PATH, -12, -12, 1, COLORS.white);
-  } else if (id === "discount") {              // %
-    ctx.moveTo(-5, -9); ctx.arc(-9, -9, 4, 0, Math.PI * 2);
-    ctx.moveTo(13, 9); ctx.arc(9, 9, 4, 0, Math.PI * 2);
-    ctx.moveTo(11, -13); ctx.lineTo(-11, 13);
-  }
-  ctx.stroke();
-  ctx.restore();
+  const im = upgradeIcon(id);
+  if (im.complete && im.naturalWidth) ctx.drawImage(im, cx - 23, cy - 23, 46, 46);
 }
 
 // 칸 하나: 테두리 없이 동그라미 안에 아이콘, 오른쪽에 세로 칸 막대 (산 단계가 위에서부터 노랗게 차요)
