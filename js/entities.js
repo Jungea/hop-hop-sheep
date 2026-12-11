@@ -31,8 +31,8 @@ class Player {
 
   // 현재 조준 정보. 점선과 실제 비행이 같은 식을 쓴다
   // 방향은 마우스 커서 쪽, 거리는 누른 시간(힘)에 비례해요
-  aim() {
-    const v = this.aimVector();
+  aim(vec) {
+    const v = vec || this.aimVector();
     let dx = v.x, dy = v.y;
     let d = Math.hypot(dx, dy);
     if (d < 0.001) { dx = 1; dy = 0; d = 1; }
@@ -86,9 +86,7 @@ class Player {
     this.mouseDown = false;
     if (this.needRelease) { this.needRelease = false; return; }
     if (!this.aiming || !this.carry) { this.aiming = false; return; }
-    this.carry.throwFrom(this.aim());
-    this.squash = -0.6;
-    this.release();
+    this.throwCarried();
   }
 
   // 우클릭: 조준 중이면 조준만 취소(양은 계속 들고 있어요), 아니면 그 자리에 내려놓기
@@ -107,9 +105,7 @@ class Player {
   aimStickUp() {
     const mag = Math.hypot(sticks.aim.x, sticks.aim.y);
     if (this.carry && mag >= STICK.min) {
-      this.carry.throwFrom(this.aim());
-      this.squash = -0.6;
-      this.release();
+      this.throwCarried();
     } else if (mag < STICK.min) {
       const now = performance.now() / 1000;
       if (now - this.lastTap < TOUCH.doubleTap) { this.lastTap = -9; this.putDown(); }
@@ -140,6 +136,22 @@ class Player {
     this.carried.pop();
     this.aiming = false;
     this.grabCooldown = C.grabCooldown; // 놓자마자 다시 잡히지 않게
+  }
+
+  // 든 양을 전부 한꺼번에 던져요 (모아 던지기). 한꺼번에 던진 마리 수가 많을수록 마리당 폴짝이 늘어요
+  throwCarried(vec) {
+    const list = this.carried.slice().reverse(), n = list.length;
+    if (!n) return;
+    const a = this.aim(vec), b0 = a.over ? C.landBounds : C.fieldBounds;
+    list.forEach((sh, i) => {
+      const off = (i - (n - 1) / 2) * C.batchSpread;                  // 위아래로 조금씩 벌려서 던져요
+      sh.throwFrom({ ...a, ey: clamp(a.ey + off, b0.top, b0.bottom) });
+      sh.batch = n;
+    });
+    this.squash = -0.6;
+    this.carried = [];
+    this.aiming = false;
+    this.grabCooldown = C.grabCooldown;
   }
 
   // 양 집기 (클릭 또는 스치기)
@@ -184,6 +196,11 @@ class Player {
       for (const s of state.sheep) {
         if (s.pickable() && Math.hypot(s.x - this.x, s.y - this.y) <= C.touchRadius) { this.grab(s); break; }
       }
+    }
+    // 자동 던지기: 가득 들었고 울타리를 넘길 거리면 알아서 던져요 (사서 ON일 때만)
+    if (state.stats.autoThrow && state.phase === "playing" && state.game && state.game.autoOn &&
+        this.carried.length >= state.stats.carryCapacity && this.grabCooldown <= 0 && this.aim({ x: 1, y: 0 }).over) {
+      this.throwCarried({ x: 1, y: 0 });
     }
     // 양을 든 동안: 키마는 커서 쪽, 터치는 던질 방향(조준 중일 때만)을 바라봐요
     if (this.carry && this.aiming) this.dir = this.aimVector().x >= 0 ? 1 : -1;
@@ -259,7 +276,7 @@ function arcPoint(a, t) {
 // ============================================================
 // Sheep
 // ============================================================
-const SHEEP_KINDS = ["lazy", "timid", "spinner"];
+const SHEEP_KINDS = ["normal", "timid", "golden"];   // 검은 양과 알아서 넘어가는 양은 종류가 아니라 양에 붙는 속성이에요
 
 class Sheep {
   constructor(x, y, kind) {
@@ -277,7 +294,10 @@ class Sheep {
     this.fl = null;
     this.rest = 0; this.moving = false; this.leaving = false; this.landedAt = 0; this.fade = 0;
     this.breath = rand(0, 6);
-    this.black = false;     // 검은 양: 넘기면 졸음이 내려가요 (cycle 모드에서만 나와요). 성격은 그대로예요
+    this.black = false;     // 검은 양: 넘겨도 폴짝과 졸음이 0이에요 (아파트 단지 구간부터 나와요). 성격은 그대로예요
+    this.auto = false;      // 알아서 넘어가는 양: 도망 안 가고 울타리까지 걸어가 혼자 넘어가요
+    this.batch = 1;         // 한꺼번에 던진 마리 수 (모아 던지기)
+    this.fear = false;      // 겁 많은 양이 다가오는 사람 때문에 떨고 있는지
     this.frozen = false;    // 튜토리얼 초반: 도망가지도 돌아다니지도 않고 제자리에 서 있어요
   }
 
@@ -320,8 +340,8 @@ class Sheep {
       this.spin += dt * 9 * this.dir;
       if (!f.crossed && this.x > C.fenceX) {
         f.crossed = true;
-        onSheepCleared(this);
-        Particles.popup(C.fenceX, this.y - this.h - 20, "+1");
+        const gain = onSheepCleared(this);
+        if (gain) Particles.popup(C.fenceX, this.y - this.h - 20, gain);
       }
       if (f.t >= 1) this.land();
       return;
@@ -345,7 +365,6 @@ class Sheep {
           this.angle = rand(0, Math.PI * 2);
         }
         if (this.moving) {
-          if (this.kind === "spinner") this.angle += dt * 1.6;
           vx = Math.cos(this.angle) * this.cfg.speed;
           vy = Math.sin(this.angle) * this.cfg.speed;
         }
@@ -365,11 +384,21 @@ class Sheep {
       return;
     }
 
+    if (this.state === "autowalk") {
+      // 알아서 넘어가는 양: 도망 안 가고 울타리까지 걸어가 혼자 폴짝 넘어가요
+      this.h = 0; this.dir = 1;
+      this.x += this.cfg.speed * 1.3 * dt;
+      if (this.x >= C.fenceX - 60) this.throwFrom({ sx: this.x, sy: this.y, ex: C.fenceX + 50, ey: this.y, H: C.throwArcHeight, dur: 0.6, h0: 0, over: true });
+      updateMotion(this, dt, this.cfg.speed * 1.3, 0, this.cfg.speed);
+      return;
+    }
+
     // ---- 들판의 양: idle / wander / flee ----
     this.h = 0;
     this.stun = Math.max(0, this.stun - dt);
     const dxp = this.x - player.x, dyp = this.y - player.y;
     const dp = Math.hypot(dxp, dyp);
+    this.fear = this.kind === "timid" && !this.frozen && dp < this.cfg.fleeRadius * 1.6;   // 다가오면 부들부들 떨다가 도망가요
     const fleeing = this.stun <= 0 &&
       dp < this.cfg.fleeRadius * (this.state === "flee" ? 1.15 : 1);
 
@@ -406,7 +435,6 @@ class Sheep {
         }
       } else if (this.state === "wander") {
         this.timer -= dt;
-        if (this.kind === "spinner") this.angle += dt * 1.6; // 빙글빙글
         vx = Math.cos(this.angle) * this.cfg.speed;
         vy = Math.sin(this.angle) * this.cfg.speed;
         if (this.timer <= 0) { this.state = "idle"; this.timer = rand(1, 3); }
@@ -430,6 +458,7 @@ class Sheep {
     if (Math.abs(vx) > 1) this.dir = vx > 0 ? 1 : -1;
     this.vx = vx; this.vy = vy;
     updateMotion(this, dt, vx, vy, this.cfg.fleeSpeed);
+    if (this.kind === "timid" && this.state === "flee") this.bob *= 2.2;   // 폴짝폴짝 뛰며 도망가요
   }
 
   land() {
@@ -480,7 +509,7 @@ class Sheep {
     const big = this.state === "flying" ? 1 + 0.15 * Math.sin(Math.PI * this.fl.t) : 1;
     ctx.save();
     ctx.globalAlpha = this.alpha;
-    ctx.translate(this.x, this.y - this.h - this.bob);
+    ctx.translate(this.x + (this.fear ? Math.sin(state.time * 70 + this.walkPhase) * 1.6 : 0), this.y - this.h - this.bob);
     ctx.rotate(this.tilt);
     ctx.scale(sx * big, (sy + breathe) * big);
     if (this.spin) { ctx.translate(0, -14); ctx.rotate(this.spin); ctx.translate(0, 14); }
@@ -493,19 +522,21 @@ class Sheep {
     ctx.moveTo(6, -9); ctx.lineTo(6 - sw * 4, 0);
     ctx.stroke();
     // 구름 모양 몸통: 흰 원 4개 (검은 양은 어두운 색)
-    ctx.fillStyle = this.black ? COLORS.sheepBlack : COLORS.sheep;
-    for (const [cx, cy, r] of [[-9, -17, 10], [9, -17, 10], [-4, -26, 10], [5, -25, 10]]) {
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    const puffs = [[-9, -17, 10], [9, -17, 10], [-4, -26, 10], [5, -25, 10], [0, -19, 11]];
+    if (this.kind === "golden") {                                    // 황금 양: 노란 테두리
+      ctx.strokeStyle = COLORS.yellow; ctx.lineWidth = 6;
+      for (const [cx, cy, r] of puffs) { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); }
     }
-    ctx.beginPath(); ctx.arc(0, -19, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = this.black ? COLORS.sheepBlack : (this.kind === "timid" ? COLORS.sheepTimid : COLORS.sheep);
+    for (const [cx, cy, r] of puffs) { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); }
     // 얼굴
     ctx.fillStyle = faceColor;
     ctx.beginPath(); ctx.ellipse(15, -17, 6, 7, 0, 0, Math.PI * 2); ctx.fill();
     // 눈: 성격마다 모양이 달라요
     const ex = 16.5, ey = -18.5;
     ctx.fillStyle = COLORS.sheep; ctx.strokeStyle = COLORS.sheep; ctx.lineCap = "round"; // 눈은 늘 흰색이에요
-    if (this.kind === "lazy") {
-      // 느긋한 양: 반쯤 감긴 졸린 눈
+    if (this.kind !== "timid") {
+      // 일반 양: 반쯤 감긴 졸린 눈
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(ex - 3, ey); ctx.lineTo(ex + 3, ey); ctx.stroke();
     } else if (this.kind === "timid") {
@@ -513,16 +544,6 @@ class Sheep {
       ctx.beginPath(); ctx.arc(ex, ey, 3.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = faceColor;
       ctx.beginPath(); ctx.arc(ex + 0.6, ey, 1.4, 0, Math.PI * 2); ctx.fill();
-    } else {
-      // 빙글빙글 양: @ 소용돌이 눈
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      for (let a = 0; a <= Math.PI * 4; a += 0.4) {
-        const r = 0.4 + a * 0.26;
-        const px = ex + Math.cos(a) * r, py = ey + Math.sin(a) * r;
-        if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
     }
     ctx.restore();
   }
@@ -542,22 +563,21 @@ function activeRect() {
 const inRect = (x, y, r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 
 function spawnSheepAt(x, y, kind) {
-  kind = kind || (tutLazyOnly() ? "lazy" : SHEEP_KINDS[Math.floor(Math.random() * SHEEP_KINDS.length)]);
+  kind = kind || (tutLazyOnly() ? "normal" : SHEEP_KINDS[Math.floor(Math.random() * SHEEP_KINDS.length)]);
   const s = new Sheep(x, y, kind);
-  s.black = !state.tut && Math.random() < C.cycle.blackRatio;          // 튜토리얼 동안에는 검은 양이 안 나와요
+  s.black = !state.tut && curZone() >= C.game.blackZone && Math.random() < C.game.blackRatio;   // 튜토리얼 동안과 아파트 단지 전에는 검은 양이 안 나와요
+  if (!state.tut && Math.random() < C.game.autoSheepChance) { s.auto = true; s.state = "autowalk"; }
   state.sheep.push(s);
 }
 
 // 종류별 목표 마릿수: maxSheep × 구성 비율 (합이 maxSheep이 되도록 반올림해요)
 function sheepTargets() {
   const total = state.stats.maxSheep;
-  if (tutLazyOnly()) return { lazy: total, timid: 0, spinner: 0 };     // 튜토리얼: 폴짝 5개를 모을 때까지 느긋한 양만
-  const level = Math.round((state.stats.moveSpeed - 1) / C.speedStep);      // 스피드 업그레이드 단계
-  // 겁 많은 양 비율은 스피드 단계 0/2/4에서 5/20/30%이고 사이는 직선. 나머지는 느긋 : 빙글빙글
-  const tr = C.cycle.timidRatio;
-  const timid = level <= 2 ? lerp(tr[0], tr[1], level / 2) : lerp(tr[1], tr[2], Math.min(1, (level - 2) / 2));
-  const rest0 = 1 - timid;
-  const mix = { lazy: rest0 * C.cycle.lazyToSpinner[0], spinner: rest0 * C.cycle.lazyToSpinner[1], timid };
+  if (tutLazyOnly()) return { normal: total, timid: 0, golden: 0 };      // 튜토리얼: 폴짝 5개를 모을 때까지 일반 양만
+  // 겁 많은 양 비율은 스피드 단계(0~4)로 정해요. 황금 양은 도시 구간부터이고, 비율은 엑셀에 숫자가 생기면 넣어요
+  const timid = C.game.timidRatio[clamp(upLevel("speed"), 0, C.game.timidRatio.length - 1)];
+  const golden = curZone() >= C.game.goldenZone ? C.game.goldenRatio : 0;
+  const mix = { normal: 1 - timid - golden, timid, golden };
   const raw = SHEEP_KINDS.map(k => mix[k] * total);
   const base = raw.map(Math.floor);
   let rest = total - base.reduce((a, b) => a + b, 0);
@@ -619,7 +639,7 @@ function init() {
   state.player = new Player();
   state.cam.x = camTargetX();
   state.cam.y = state.player.y - (C.horizon + C.height) / 2;
-  if (tutLazyOnly()) { placeTutorialSheep(Math.max(1, C.cycle.tutorial.hopGoal - state.run.jjalpjjak)); return; }   // 튜토리얼: 고정된 양만
+  if (tutLazyOnly()) { placeTutorialSheep(Math.max(1, C.game.tutorial.hopGoal - Math.floor(state.game.jjalpjjak))); return; }   // 튜토리얼: 고정된 양만
   // 처음 양의 80%는 시야 안(들판 영역), 나머지 20%는 시야 밖 활성 공간에 둬요.
   // 시야 안 양은 플레이어 바로 옆(100px 안)에는 두지 않아요
   const v = viewRect();

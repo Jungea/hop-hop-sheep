@@ -26,7 +26,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 const GAME_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", ]);
-const MENU_KEYS = { Digit1: 0, Numpad1: 0, Digit2: 1, Numpad2: 1, Digit3: 2, Numpad3: 2 };
+const MENU_KEYS = { Digit1: 0, Numpad1: 0, Digit2: 1, Numpad2: 1 };
 window.addEventListener("keydown", e => {
   const code = e.code, ph = state.phase, confirm = code === "Enter" || code === "Space";
   setInputMode("kbm");
@@ -37,28 +37,27 @@ window.addEventListener("keydown", e => {
       if (state.paused) state.paused = false;
       else if (state.panelOpen) state.panelOpen = false;       // 열린 창부터 닫아요
       else state.paused = true;
-    } else if (ph === "skills") goTitle();
-    else if (ph === "title" && state.confirmNew) state.confirmNew = false;
+    } else if (ph === "title" && state.confirmNew) state.confirmNew = false;
     return;
   }
   if (ph === "title") {
     if (state.confirmNew) {                        // 확인 창: 1 새로 시작, 2 취소 (Enter와 Space는 받지 않아요)
       e.preventDefault();
-      if (!e.repeat && (code === "Digit1" || code === "Numpad1")) { state.confirmNew = false; startCycle(true, true); }
+      if (!e.repeat && (code === "Digit1" || code === "Numpad1")) { state.confirmNew = false; startGame(true, true); }
       else if (!e.repeat && (code === "Digit2" || code === "Numpad2")) state.confirmNew = false;
       return;
     }
     if (code in MENU_KEYS) { e.preventDefault(); const it = menuItems()[MENU_KEYS[code]]; if (it) runMenu(it.id); }
-    else if (confirm) { e.preventDefault(); if (!e.repeat) runMenu("cycle"); }
+    else if (confirm) { e.preventDefault(); if (!e.repeat) runMenu(menuItems()[0].id); }
     return;
   }
-  if (ph === "ending") { if (confirm) { e.preventDefault(); if (!e.repeat && endingReady()) openSkills("ending"); } return; }
-  if (ph === "skills") { if (confirm) { e.preventDefault(); if (!e.repeat) { if (state.run) goTitle(); else startCycle(true); } } return; }
+  if (ph === "ending") { if (confirm) { e.preventDefault(); if (!e.repeat && endingReady()) goTitle(); } return; }
   if (state.paused) { if (code === "Enter" && !e.repeat) state.paused = false; return; }
   // 업그레이드 창: Tab으로 열고 닫기, Q / E로 탭 바꾸기(닫혀 있으면 같이 열려요)
   if (code === "Tab") { e.preventDefault(); if (!e.repeat) togglePanel(); return; }
-  if (code === "KeyQ") { state.tab = "devices"; state.panelOpen = true; return; }
-  if (code === "KeyE") { state.tab = "upgrades"; state.panelOpen = true; return; }
+  if (code === "KeyQ") { state.tab = "hop"; state.panelOpen = true; return; }
+  if (code === "KeyE") { state.tab = "kulkul"; state.panelOpen = true; return; }
+  if (code === "KeyR") { if (!e.repeat) toggleAutoThrow(); return; }          // 자동 던지기 ON/OFF (산 뒤에)
   if (GAME_KEYS.has(code)) e.preventDefault();
   state.keys[code] = true;
 });
@@ -101,20 +100,19 @@ canvas.addEventListener("pointerdown", e => {
   if (e.pointerType !== "mouse") { try { canvas.setPointerCapture(e.pointerId); } catch (_) {} }
   updateMouse(e);
   const ph = state.phase, left = e.button === 0;
-  const framed = ph === "title" || ph === "skills" || state.paused;        // 1280x720 틀로 그린 화면은 틀 안 좌표로 판정해요
+  const framed = ph === "title" || state.paused;        // 1280x720 틀로 그린 화면은 틀 안 좌표로 판정해요
   const mx = state.mouse.x - (framed ? UI.ox : 0), my = state.mouse.y - (framed ? UI.oy : 0);
   if (ph === "title") {
     if (!left) return;
     if (state.confirmNew) {
-      if (hitRect(confirmRect(0), mx, my)) { state.confirmNew = false; startCycle(true, true); }
+      if (hitRect(confirmRect(0), mx, my)) { state.confirmNew = false; startGame(true, true); }
       else if (hitRect(confirmRect(1), mx, my)) state.confirmNew = false;
       return;
     }
     menuItems().forEach((it, i) => { if (hitRect(menuRect(i), mx, my)) runMenu(it.id); });
     return;
   }
-  if (ph === "ending") { if (left && endingReady()) openSkills("ending"); return; }
-  if (ph === "skills") { if (left) skillClick(mx, my); return; }
+  if (ph === "ending") { if (left && endingReady()) goTitle(); return; }
   if (state.paused) {
     if (left) {
       if (hitRect(pauseRect(0), mx, my)) state.paused = false;
@@ -159,21 +157,20 @@ window.addEventListener("pointercancel", pointerEnd);
 
 // 클릭할 수 있는 곳 위에서는 손가락 커서
 function updateCursor() {
-  const ph = state.phase, framed = ph === "title" || ph === "skills" || state.paused;
+  const ph = state.phase, framed = ph === "title" || state.paused;
   const mx = state.mouse.x - (framed ? UI.ox : 0), my = state.mouse.y - (framed ? UI.oy : 0);
   let p = false;
   if (ph === "title") p = state.confirmNew ? [0, 1].some(i => hitRect(confirmRect(i), mx, my)) : menuItems().some((_, i) => hitRect(menuRect(i), mx, my));
-  else if (ph === "skills") p = PERM_KEYS.some((_, i) => hitRect(skillRow(i), mx, my)) || skillButtons().some(b => hitRect(b, mx, my));
   else if (state.paused) p = [0, 1].some(i => hitRect(pauseRect(i), mx, my)) || hitRect(MODE_TOGGLE, mx, my);
   else if (ph === "playing")
     p = tutSkipHit(mx, my) || hitRect(UPG_BTN, mx, my) || hitRect(SET_BTN, mx, my) || (state.panelOpen && (hitRect(WIN_CLOSE, mx, my) ||
-      [0, 1].some(i => hitRect(tabRect(i), mx, my)) || [0, 1, 2, 3].some(i => hitRect(panelRow(i), mx, my))));
+      [0, 1].some(i => hitRect(tabRect(i), mx, my)) || [0, 1, 2, 3, 4, 5].some(i => hitRect(panelRow(i), mx, my))));
   canvas.style.cursor = p ? "pointer" : "default";
 }
 
 // 탭이 가려지거나 닫힐 때 저장
-document.addEventListener("visibilitychange", () => { if (document.hidden && state.run) saveGame(); });
-window.addEventListener("pagehide", () => { if (state.run) saveGame(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && state.game) saveGame(); });
+window.addEventListener("pagehide", () => { if (state.game) saveGame(); });
 canvas.addEventListener("contextmenu", e => e.preventDefault());
 
 let last = performance.now();
@@ -192,7 +189,6 @@ function frame(now) {
 }
 
 { const m = storeGet("hop-hop-sheep:input"); if (m === "kbm" || m === "touch") { state.inputMode = m; state.modeLocked = true; } }
-state.people = makePeople();                       // 시작 화면 뒤에도 집 10채가 보이게
 { const sv = loadSave(); if (sv) applySave(sv); }   // 저장된 영구 스킬, 쿨쿨, 진행 중인 판을 불러와요
 applyStats();
 resize();                                          // 화면 크기를 먼저 정해야 처음 카메라와 양 배치가 맞아요

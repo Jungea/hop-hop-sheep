@@ -8,7 +8,7 @@ const state = {
   time: 0,           // 경과 시간(초)
   hop: 0,            // 폴짝 카운터
   hudBump: 0,
-  phase: "title",    // 게임 단계: "title"(시작 화면) → "playing"(플레이) → "ending"(엔딩) → "skills"(영구 스킬) → 다시 "playing"
+  phase: "title",    // 게임 단계: "title"(시작 화면) → "playing"(플레이) → "ending"(엔딩) → 다시 "title"
   player: null,
   sheep: [],
   particles: [],     // 흙먼지
@@ -16,25 +16,25 @@ const state = {
   spawnTimer: 0,
   keys: {},
   // 업그레이드로 바뀔 값들. 지금은 기본값 고정
-  stats: { throwRange: 1, maxSheep: C.maxSheep, carrySpeedRatio: C.carrySpeedRatio, moveSpeed: 1, carryCapacity: C.carryCapacity },
+  stats: { throwRange: 1, maxSheep: C.maxSheep, carrySpeedRatio: C.carrySpeedRatio, moveSpeed: 1, carryCapacity: C.carryCapacity,
+           hopMult: 1, batchCoef: 0, sleepGauge: C.game.gaugePerSheep, autoThrow: false },
   cam: { x: 0, y: 0 },       // 카메라 왼쪽 위 모서리(월드 좌표). 시야 = (cam.x, cam.y) 에서 1280x720
   mouse: { x: 900, y: 440 }, // 논리 좌표(1280x720)의 커서(또는 손가락) 위치
   inputMode: "kbm",          // "kbm"(키보드+마우스) | "touch"(터치). 마지막에 쓴 입력으로 자동 전환돼요
 
-  // ---------- 2단계 ----------
+  // ---------- 3단계: 이어지는 한 판 ----------
   paused: false,            // 일시정지 메뉴가 떠 있는지
   confirmNew: false,        // 시작 화면에서 "새 게임" 확인 창이 떠 있는지
-  run: null,                 // 진행 중인 판 { elapsed, jjalpjjak, owned[], autoAcc[], upgrades{} }. 없으면 null
-  people: [],                // 사람 10명 { need, gauge, asleep }
+  game: null,                // 진행 중인 게임 { elapsed, jjalpjjak, kulkul, asleep, gauge, up{}, autoOn, finished }. 없으면 null
+  tutorialDone: false,       // 튜토리얼을 마쳤는지 (저장돼요)
   tut: null,                 // 튜토리얼 진행 { step, moved, t }. 안 하는 중이면 null
-  meta: { kulkul: 0, perm: { sleep: 0, discount: 0, start: 0 }, cycles: 0, bestTime: null, tutorialDone: false }, // 환생해도 남는 것들
-  tab: "devices",            // 패널 탭: "devices"(수단) / "upgrades"(강화)
+  tab: "hop",                // 업그레이드 창 탭: "hop"(폴짝으로 사요) / "kulkul"(쿨쿨로 사요)
   panelOpen: false,          // 업그레이드 창이 열려 있는지 (열어도 게임은 계속 돌아가요)
   panelFlash: {},            // 구매한 줄이 반짝이는 시간
-  autoFx: [],                // 자동으로 넘어가는 양 연출
   screenPopups: [],          // 화면 좌표 팝업(집의 z)
+  zoneToast: null,           // 새 구간 안내 { text, t }
   endingPending: false, endingTimer: 0, endingAt: 0, ending: null,
-  saveTimer: 0, skillsFrom: "title",
+  saveTimer: 0,
 };
 
 // ============================================================

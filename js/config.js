@@ -29,6 +29,7 @@ const CONFIG = {
   bounceDist: 70,          // 튕겨서 되돌아오는 거리(px)
   bounceHeight: 35,        // 튕길 때 포물선 최고 높이(px)
   bounceDuration: 0.4,     // 튕겨서 돌아오는 시간(초)
+  batchSpread: 24,         // 여러 마리를 한꺼번에 던질 때 양끼리 벌어지는 간격(px)
   aimDots: 14,            // 점선 점 개수
   throwStartHeight: 50,    // 던지는 순간 양의 높이(머리 위에서 출발)
   carryHeight: 58,         // 든 양의 높이
@@ -45,68 +46,97 @@ const CONFIG = {
   spawnAheadDepth: 350,    // 앞쪽에서 나타날 때 시야 바깥으로 이만큼(px) 안에서 골라요 (activeMargin 이하)
   initInViewRatio: 0.8,    // 시작할 때 시야 안에 두는 양의 비율. 나머지는 시야 밖 활성 공간
 
-  speedStep: 0.15,         // 스피드 업그레이드 한 번에 오르는 배수 (스피드 단계 계산용)
-
+  // 양 종류별 움직임. 일반 양 = 천천히 돌아다니는 기본 양, 겁 많은 양 = 다가가면 도망
+  // (황금 양의 값은 엑셀에 "특히 빠르게 도망"만 있고 숫자가 없어서 임시예요)
   sheepTypes: {
-    lazy:    { speed: 55, fleeRadius: 105, fleeSpeed: 115 },
-    timid:   { speed: 60, fleeRadius: 150, fleeSpeed: 210 }, // 시작 이동 속도(200)보다 빨라서 초반엔 못 잡아요
-    spinner: { speed: 70, fleeRadius: 100, fleeSpeed: 165 },
+    normal: { speed: 55, fleeRadius: 105, fleeSpeed: 115 },
+    timid:  { speed: 60, fleeRadius: 150, fleeSpeed: 210 }, // 시작 이동 속도(200)보다 빨라서 초반엔 못 잡아요
+    golden: { speed: 70, fleeRadius: 160, fleeSpeed: 260 }, // 임시
   },
 
-  // ---------- 2단계: 사이클 모드 (사람 10명 재우기 → 엔딩 → 환생) ----------
-  // 수치는 경제 시뮬레이션으로 맞췄어요: 첫 판 약 8분, 영구 스킬을 사면 여섯째 판은 첫 판의 절반
-  cycle: {
-    autoFxCap: 12,            // 자동으로 넘어가는 양 연출 동시 최대 수
-    priceGrowth: 1.15,         // 수단을 살 때마다 가격 배율
-    unlockCount: 10,           // 이전 수단을 이만큼 사면 다음 수단이 열려요
-    blackPenalty: 3,           // 검은 양을 넘기면 내려가는 졸음
-    blackRatio: 0.08,          // 검은 양 비율 (종류가 아니라 양에 붙는 속성)
-    lazyToSpinner: [0.6, 0.4], // 겁 많은 양을 뺀 나머지 중 느긋한 : 빙글빙글
-    timidRatio: [0.05, 0.20, 0.30], // 겁 많은 양 비율: 스피드 단계 0 / 2 / 4번 (사이는 직선)
+  // ---------- 3단계: 이어지는 한 판 (엑셀 "업그레이드 표"가 원본이에요) ----------
+  game: {
+    // 졸음 게이지는 %로 세요: 사람 1명 = 100, 양 1마리 = 10 (졸음 게이지 상승량 업그레이드로 늘어요)
+    gaugePerSheep: 10,
+    hopPerSheep: 1,            // 양 1마리가 주는 폴짝 (기본)
+    priceGrowth: 1.15,         // 설치형 아이템을 살 때마다 가격 배율 (설치형은 아직 안 만들었어요)
+
+    // 구간 11개: 재운 사람 수로 열려요. "끝날 때 누적"은 인원을 차례로 더한 값이에요 (엑셀 "구간" 시트)
+    zones: [
+      { name: "집", people: 1 },
+      { name: "단독주택", people: 4 },
+      { name: "빌라", people: 15 },
+      { name: "아파트", people: 80 },
+      { name: "아파트 단지", people: 900 },
+      { name: "동네", people: 9000 },
+      { name: "도시", people: 90000 },
+      { name: "대도시", people: 900000 },
+      { name: "나라", people: 9000000 },
+      { name: "대륙", people: 90000000 },
+      { name: "세계", people: 900000000 },
+    ],
+    blackZone: 4,              // 검은 양이 나오기 시작하는 구간 (아파트 단지)
+    goldenZone: 6,             // 황금 양이 나오기 시작하는 구간 (도시)
+
+    // 양 종류별로 폴짝과 졸음 게이지가 기본의 몇 배인지 (엑셀 "양 종류" 시트)
+    sheepKinds: {
+      normal: { hop: 1,  gauge: 1 },
+      timid:  { hop: 2,  gauge: 2 },       // 양 2마리와 같아요
+      golden: { hop: 10, gauge: 10 },      // 양 10마리와 같아요 (게이지 +100%)
+      black:  { hop: 0,  gauge: 0 },       // 폴짝 0, 졸음 0 (콤보가 끊기는 효과는 콤보를 만들 때 넣어요)
+    },
+    timidRatio: [0.05, 0.125, 0.20, 0.25, 0.30], // 겁 많은 양 비율: 스피드 0~4단계
+    blackRatio: 0.08,          // 검은 양: 모든 양에 붙는 속성
+    goldenRatio: 0,            // 황금 양 비율: 엑셀에 아직 숫자가 없어요 (0이면 안 나와요)
+    autoSheepChance: 0,        // 알아서 넘어가는 양 확률: 처음 0%이고 올리는 업그레이드는 엑셀에 숫자가 없어요
+
+    // 업그레이드 (엑셀 "업그레이드" 시트). costs/effects는 단계마다 하나씩이에요
+    // currency: "hop"(폴짝) | "kulkul"(쿨쿨). 폴짝으로 사는 것은 쿨쿨 "가격 할인"이 곱해져요
+    upgrades: {
+      speed:  { name: "스피드", currency: "hop", step: 0.15, costs: [20, 50, 120, 300],
+                effects: ["이동 230px/s", "이동 260px/s", "이동 290px/s", "이동 320px/s"] },
+      carry:  { name: "운반", currency: "hop", costs: [30, 120],
+                effects: ["한 번에 2마리", "한 번에 3마리"] },
+      range:  { name: "던지기 거리", currency: "hop", step: 0.15, costs: [25, 75, 200],
+                effects: ["거리 86px", "거리 98px", "거리 109px"] },
+      hopUp:  { name: "폴짝 증가", currency: "hop", costs: [30, 100, 300, 900, 2700], values: [1.3, 1.6, 1.9, 2.2, 2.5],
+                effects: ["폴짝 ×1.3", "폴짝 ×1.6", "폴짝 ×1.9", "폴짝 ×2.2", "폴짝 ×2.5"] },
+      batch:  { name: "모아 던지기", currency: "hop", costs: [60, 180, 540], values: [0.10, 0.15, 0.20],  // 마리당 폴짝 × (1 + 계수 × (마리 수 − 1))
+                effects: ["계수 0.10 (5마리 ×1.4)", "계수 0.15 (5마리 ×1.6)", "계수 0.20 (5마리 ×1.8)"] },
+      autoThrow: { name: "자동 던지기", currency: "hop", costs: [8], effects: ["ON/OFF 스킬 해금"] },
+      sleepUp:  { name: "졸음 상승량", currency: "kulkul", costs: [2, 4, 8, 16, 32], values: [13, 16, 19, 22, 25],  // 양 1마리가 채우는 게이지(%)
+                  effects: ["양 1마리 13%", "양 1마리 16%", "양 1마리 19%", "양 1마리 22%", "양 1마리 25%"] },
+      discount: { name: "가격 할인", currency: "kulkul", costs: [3, 9, 27], values: [0.85, 0.7, 0.55],
+                  effects: ["가격 ×0.85", "가격 ×0.7", "가격 ×0.55"] },
+    },
+
+    houseCount: 10, houseWidth: 24, houseGap: 5,   // 하늘에 늘어놓는 집: 구간 진행도를 10칸으로 보여 줘요
     endingDelay: 0.8,          // 마지막 사람이 잠든 뒤 엔딩 시작까지(초)
     endingLockTime: 1.2,       // 엔딩에서 이 시간(초) 동안은 다음 화면 입력을 받지 않아요
+    zoneToastTime: 2.6,        // 새 구간 안내가 떠 있는 시간(초)
 
-    people: [400, 550, 700, 850, 1100, 1400, 1700, 2100, 2500, 3500], // 사람별 고민(필요한 졸음), 합계 14,800
-    houseWidth: 24, houseGap: 5, gaugeHeight: 4,
-
-    devices: [
-      { id: "throw",    name: "던지기", rate: 0.5, cost: 15 },
-      { id: "seesaw",   name: "시소",   rate: 2.5, cost: 120 },
-      { id: "sling",    name: "새총",   rate: 10,  cost: 700 },
-      { id: "catapult", name: "투석기", rate: 40,  cost: 5000 },
-    ],
-    upgrades: {
-      speed: { name: "스피드",      max: 4, step: 0.15, costs: [40, 100, 250, 600], desc: "이동 속도 +15%" },
-      carry: { name: "운반",        max: 2, step: 1,    costs: [80, 300],           desc: "한 번에 드는 양 +1" },
-      range: { name: "던지기 거리", max: 3, step: 0.15, costs: [60, 180, 500],       desc: "던지는 거리 +15%" },
-    },
-    perm: {
-      sleep:    { name: "졸음 상승량", max: 5, per: 0.3,  costs: [2, 3, 4, 5, 6], desc: "양 한 마리가 채우는 졸음 +30%" },
-      discount: { name: "가격 할인",   max: 3, per: 0.15, costs: [3, 5, 8],       desc: "수단과 강화 가격 -15%" },
-      start:    { name: "시작 해금",   max: 3, per: 1,    costs: [4, 7, 10],      desc: "처음부터 열려 있는 수단 +1단계" },
-    },
-
-    // 첫 판에서 한 번만 나오는 튜토리얼: 이동 → 집기 → 던지기 → 폴짝 모으기 → 업그레이드 열기 → 던지기 구매
+    // 첫 판에서 한 번만 나오는 튜토리얼: 이동 → 집기 → 던지기 → 폴짝 모으기 → 업그레이드 열기 → 스피드 구매
     tutorial: {
       moveDist: 150,           // 이동 단계를 넘기는 데 필요한 이동 거리(px)
-      hopGoal: 5,              // 폴짝을 이만큼 모으면 업그레이드 안내로 넘어가요 (그때까지 느긋한 양만 나와요)
-      firstPrice: 5,           // 튜토리얼 동안 첫 던지기의 가격
+      hopGoal: 5,              // 폴짝을 이만큼 모으면 업그레이드 안내로 넘어가요 (그때까지 일반 양 5마리만 있어요)
+      firstUpgrade: "speed",   // 튜토리얼에서 사 보는 업그레이드
+      firstPrice: 5,           // 튜토리얼 동안 그 업그레이드의 가격
+      doneTime: 2.5,           // 마지막 문구가 떠 있는 시간(초)
       // 시작할 때 고정해 두는 양(hopGoal마리)의 자리: 플레이어 시작 위치 기준 [dx, dy]. 업그레이드를 열기 전까지 안 움직여요
       sheepSpots: [[120, -90], [200, -30], [140, 50], [230, 110], [270, -110]],
-      doneTime: 2.5,           // 마지막 문구가 떠 있는 시간(초)
       steps: [
         { title: "움직여 보세요", kbm: "방향키 또는 W A S D 키로 움직여요", touch: "왼쪽 조이스틱으로 움직여요" },
         { title: "양을 잡아요", kbm: "화살표가 가리키는 양에게 다가가서 잡아요. 가까이서 클릭해도 잡혀요", touch: "화살표가 가리키는 양에게 다가가면 저절로 잡혀요" },
         { title: "울타리 너머로 던져요", kbm: "마우스를 꾹 눌러 조준하고, 떼면 던져요", touch: "오른쪽 조이스틱을 밀었다 놓으면 던져요" },
-        { title: "폴짝을 모아요", all: "울타리를 넘긴 양마다 폴짝이 1개씩 쌓여요 ({n} / {goal})" },
+        { title: "폴짝을 모아요", all: "넘긴 양마다 폴짝이 쌓이고, 위쪽 졸음 막대도 10%씩 차요 ({n} / {goal})" },
         { title: "업그레이드를 열어요", kbm: "오른쪽 위 버튼을 눌러요 (Tab 키도 돼요)", touch: "오른쪽 위 버튼을 눌러요" },
-        { title: "던지기를 사요", all: "폴짝 {goal}개로 던지기를 사면 양이 저절로 넘어가요" },
-        { title: "잘했어요!", all: "이제 양이 알아서 넘어가요. 폴짝을 모아 더 사 보세요" },
+        { title: "스피드를 사요", all: "폴짝 {goal}개로 스피드를 사면 더 빨리 움직여요" },
+        { title: "잘했어요!", all: "졸음 막대가 다 차면 사람이 잠들어요. 모두를 재워 보세요" },
       ],
     },
 
     saveKey: "hop-hop-sheep:save",
-    saveVersion: 1,
+    saveVersion: 2,
     autoSaveInterval: 5,       // 자동 저장 간격(초)
   },
 };
@@ -116,6 +146,7 @@ const COLORS = {
   ground: "#1a2740", sky: "#18204a",
   wood: "#c9b38a", woodDark: "#9c8865",
   sheep: "#f4f1ea", sheepFace: "#2a2440",
+  sheepTimid: "#dcebfa",                             // 겁 많은 양: 거의 흰색에 가까운 연한 하늘색
   skin: "#f2d2b4", body: "#7aa7e8",
   house: "#2a2f52", window: "#f5c451",
   white: "#ffffff", yellow: "#f5c451", gray: "#8a93a8",
