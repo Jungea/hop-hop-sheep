@@ -118,6 +118,7 @@ canvas.addEventListener("pointerdown", e => {
       if (hitRect(pauseRect(0), mx, my)) state.paused = false;
       else if (hitRect(pauseRect(1), mx, my)) goTitle();
       else if (hitRect(MODE_TOGGLE, mx, my)) chooseInputMode(state.inputMode === "touch" ? "kbm" : "touch");
+      else if (hitRect(CONTROLS_TOGGLE, mx, my)) toggleControls();
     }
     return;
   }
@@ -126,6 +127,7 @@ canvas.addEventListener("pointerdown", e => {
   if (hitRect(SET_BTN, mx, my)) { if (left) { state.paused = true; state.player.touchCancel(); } return; }
   if (hitRect(UPG_BTN, mx, my)) { if (left) togglePanel(); return; }
   if (state.panelOpen && hitRect(WIN, mx, my)) { if (left) panelClick(mx, my); return; }
+  if (left && houseClick(mx, my)) return;            // 하늘 집의 켜진 창문을 눌렀어요
   if (touch) {                                       // 조이스틱을 잡아요 (두 손가락으로 둘 다 동시에 가능)
     if (!left) return;
     for (const k of ["move", "aim"]) {
@@ -161,7 +163,7 @@ function updateCursor() {
   const mx = state.mouse.x - (framed ? UI.ox : 0), my = state.mouse.y - (framed ? UI.oy : 0);
   let p = false;
   if (ph === "title") p = state.confirmNew ? [0, 1].some(i => hitRect(confirmRect(i), mx, my)) : menuItems().some((_, i) => hitRect(menuRect(i), mx, my));
-  else if (state.paused) p = [0, 1].some(i => hitRect(pauseRect(i), mx, my)) || hitRect(MODE_TOGGLE, mx, my);
+  else if (state.paused) p = [0, 1].some(i => hitRect(pauseRect(i), mx, my)) || hitRect(MODE_TOGGLE, mx, my) || hitRect(CONTROLS_TOGGLE, mx, my);
   else if (ph === "playing")
     p = tutSkipHit(mx, my) || hitRect(UPG_BTN, mx, my) || hitRect(SET_BTN, mx, my) || (state.panelOpen && (hitRect(WIN_CLOSE, mx, my) ||
       [0, 1].some(i => hitRect(tabRect(i), mx, my)) || [0, 1, 2, 3, 4, 5].some(i => hitRect(panelRow(i), mx, my))));
@@ -188,6 +190,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+if (document.fonts) document.fonts.load(`20px ${C.font}`);   // 글꼴을 미리 불러와요 (매 프레임 그리니까 로드되면 바로 바뀌어요)
+state.showControls = storeGet("hop-hop-sheep:controls") === "1";
 { const m = storeGet("hop-hop-sheep:input"); if (m === "kbm" || m === "touch") { state.inputMode = m; state.modeLocked = true; } }
 { const sv = loadSave(); if (sv) applySave(sv); }   // 저장된 영구 스킬, 쿨쿨, 진행 중인 판을 불러와요
 applyStats();

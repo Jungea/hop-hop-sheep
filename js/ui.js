@@ -81,7 +81,7 @@ function drawIcon(ctx, path, x, y, scale, color, fill) {
 }
 
 function txt(ctx, s, x, y, size, color, align = "center", weight = "bold") {
-  ctx.font = `${weight} ${size}px 'Courier New', monospace`;
+  ctx.font = `${size}px ${C.font}`;                      // 글꼴은 굵기가 한 가지라서 weight는 쓰지 않아요
   ctx.textAlign = align; ctx.textBaseline = "alphabetic";
   ctx.fillStyle = color;
   ctx.fillText(s, x, y);
@@ -164,6 +164,7 @@ function pauseRect(i) { return { x: 440, y: 320 + i * 88, w: 400, h: 72 }; }
 function drawPause(ctx) {
   ctx.fillStyle = "rgba(10,16,32,0.8)"; ctx.fillRect(-UI.ox, -UI.oy, C.width, C.height);
   txt(ctx, "일시정지", 640, 250, 56, COLORS.white);
+  if (state.game) txt(ctx, `진행 시간  ${fmtTime(state.game.elapsed)}`, 640, 292, 22, COLORS.yellow);
   ["계속하기", "시작 화면으로"].forEach((label, i) => {
     const r = pauseRect(i);
     drawButton(ctx, r, label, null, hitRect(r, umx(), umy()), i === 0);
@@ -183,29 +184,42 @@ function drawPause(ctx) {
   ctx.beginPath(); ctx.roundRect(kx + 2, sw.y + 2, sw.w / 2 - 4, sw.h - 4, 14); ctx.fill();
   txt(ctx, "키마", sw.x + sw.w / 4, sw.y + 22, 15, touch ? "rgba(255,255,255,0.7)" : "#1a1f3a");
   txt(ctx, "터치", sw.x + sw.w * 3 / 4, sw.y + 22, 15, touch ? "#1a1f3a" : "rgba(255,255,255,0.7)");
-  txt(ctx, "Esc로도 계속할 수 있어요", 640, 600, 16, "rgba(255,255,255,0.55)", "center", "normal");
+  const ct = CONTROLS_TOGGLE, on = state.showControls, chov = hitRect(ct, umx(), umy());
+  ctx.fillStyle = "rgba(42,47,82,0.85)"; ctx.beginPath(); ctx.roundRect(ct.x, ct.y, ct.w, ct.h, 12); ctx.fill();
+  ctx.strokeStyle = chov ? COLORS.yellow : "rgba(255,255,255,0.35)"; ctx.lineWidth = chov ? 3 : 2;
+  ctx.beginPath(); ctx.roundRect(ct.x, ct.y, ct.w, ct.h, 12); ctx.stroke();
+  txt(ctx, "조작 안내", ct.x + 20, ct.y + 34, 20, COLORS.white, "left");
+  const cs = { x: ct.x + ct.w - 190, y: ct.y + 12, w: 170, h: 32 };
+  ctx.fillStyle = "rgba(10,16,32,0.9)"; ctx.beginPath(); ctx.roundRect(cs.x, cs.y, cs.w, cs.h, 16); ctx.fill();
+  ctx.fillStyle = on ? COLORS.yellow : "rgba(255,255,255,0.25)";
+  ctx.beginPath(); ctx.roundRect(cs.x + (on ? 0 : cs.w / 2) + 2, cs.y + 2, cs.w / 2 - 4, cs.h - 4, 14); ctx.fill();
+  txt(ctx, "켜기", cs.x + cs.w / 4, cs.y + 22, 15, on ? "#1a1f3a" : "rgba(255,255,255,0.7)");
+  txt(ctx, "끄기", cs.x + cs.w * 3 / 4, cs.y + 22, 15, on ? "rgba(255,255,255,0.7)" : "#1a1f3a");
+  txt(ctx, "Esc로도 계속할 수 있어요", 640, 660, 16, "rgba(255,255,255,0.55)", "center", "normal");
 }
 const MODE_TOGGLE = { x: 440, y: 496, w: 400, h: 56 };
+const CONTROLS_TOGGLE = { x: 440, y: 564, w: 400, h: 56 };
+function toggleControls() { state.showControls = !state.showControls; storeSet("hop-hop-sheep:controls", state.showControls ? "1" : "0"); }
 // 직접 고른 조작 모드는 저장하고, 고른 뒤에는 입력이 바뀌어도 자동 전환하지 않아요
 function chooseInputMode(mode) {
   state.modeLocked = false; setInputMode(mode); state.modeLocked = true;
   storeSet("hop-hop-sheep:input", mode);
 }
 
-// ---------- 집과 졸음 ----------
-// 하늘의 작은 집 10채는 지금 구간의 진행도예요: 구간 사람의 10%를 재울 때마다 집 하나의 창문이 꺼져요
+// ---------- 하늘의 집 ----------
+// 세모 지붕에 네모 몸통, 창문 하나. 창문은 가끔 켜지고 꺼지고, 켜졌을 때 누르면 졸음이 조금 차요
 function drawPeopleHouses(ctx) {
-  const g = state.game, w = CY().houseWidth, n = CY().houseCount, zi = curZone();
-  const prog = g ? clamp((g.asleep - zoneStart(zi) + g.gauge / 100) / CY().zones[zi].people, 0, 1) : 0;
-  const off = g && g.finished ? n : Math.floor(prog * n + 1e-9);
+  const w = CY().houseWidth, n = CY().houseCount;
   for (let i = 0; i < n; i++) {
-    const h = 26 + ((i * 7) % 3) * 5, x = houseX(i), y = C.horizon - h;    // 바닥이 지평선에 딱 붙어요
-    const lit = i >= off;
-    ctx.fillStyle = COLORS.house; ctx.fillRect(x, y, w, h);
+    const h = houseHeight(i), x = houseX(i), y = C.horizon - h, top = y + 9;     // 바닥이 지평선에 딱 붙어요
+    ctx.fillStyle = i % 2 === 1 ? "#343a66" : COLORS.house;
+    ctx.fillRect(x, top, w, h - 9);
+    ctx.beginPath(); ctx.moveTo(x - 3, top); ctx.lineTo(x + w / 2, y); ctx.lineTo(x + w + 3, top); ctx.closePath(); ctx.fill();
+    const on = houseWindowLit(i);
     ctx.save();
-    if (lit) { ctx.shadowColor = COLORS.window; ctx.shadowBlur = 8; }
-    ctx.fillStyle = lit ? COLORS.window : COLORS.windowOff;                  // 재우면 창문이 꺼져요
-    ctx.fillRect(x + w / 2 - 5, y + h / 2 - 6, 10, 10);
+    if (on) { ctx.shadowColor = COLORS.window; ctx.shadowBlur = 7; }
+    ctx.fillStyle = on ? COLORS.window : COLORS.windowOff;
+    ctx.fillRect(x + w / 2 - 4, top + (h - 9) / 2 - 3, 8, 8);
     ctx.restore();
   }
 }
@@ -233,15 +247,58 @@ function panelRow(i) { return { x: WIN.x + 10, y: WIN.y + 154 + i * 68, w: WIN.w
 const PANEL_TABS = [["hop", "폴짝"], ["kulkul", "쿨쿨"]];
 function tabCanBuy(tab) { return panelKeys(tab).some(canBuyUpgrade); }
 function anyCanBuy() { return !!state.game && (tabCanBuy("hop") || tabCanBuy("kulkul")); }
-function togglePanel() { state.panelOpen = !state.panelOpen; }
+function togglePanel() { state.panelOpen = !state.panelOpen; state.panelSel = null; }
 function panelClick(mx, my) {
-  if (hitRect(WIN_CLOSE, mx, my)) { state.panelOpen = false; return; }
-  for (let i = 0; i < 2; i++) if (hitRect(tabRect(i), mx, my)) { state.tab = PANEL_TABS[i][0]; return; }
+  if (hitRect(WIN_CLOSE, mx, my)) { state.panelOpen = false; state.panelSel = null; return; }
+  for (let i = 0; i < 2; i++) if (hitRect(tabRect(i), mx, my)) { state.tab = PANEL_TABS[i][0]; state.panelSel = null; return; }
   panelKeys(state.tab).forEach((k, i) => {
     if (!hitRect(panelRow(i), mx, my)) return;
+    if (state.inputMode === "touch" && state.panelSel !== k) { state.panelSel = k; return; }   // 터치: 첫 터치는 설명 보기, 두 번째 터치가 구매
     if (k === "autoThrow" && upLevel(k) > 0) toggleAutoThrow();       // 산 뒤에는 ON/OFF 스위치예요
     else buyUpgrade(k);
   });
+}
+
+// 설명 상자가 보여 줄 업그레이드: PC는 마우스를 올린 줄, 터치는 한 번 눌러 둔 줄
+function panelFocusKey() {
+  const keys = panelKeys(state.tab);
+  if (state.inputMode === "touch") return keys.includes(state.panelSel) ? state.panelSel : null;
+  return keys.find((k, i) => hitRect(panelRow(i), state.mouse.x, state.mouse.y)) || null;
+}
+function wrapText(ctx, s, maxW) {
+  const out = []; let line = "";
+  for (const ch of s) {
+    if (ctx.measureText(line + ch).width > maxW && line) { out.push(line); line = ch.trim() ? ch : ""; } else line += ch;
+  }
+  if (line) out.push(line);
+  return out;
+}
+function drawUpgradeTip(ctx) {
+  const k = panelFocusKey();
+  if (!k) return;
+  const u = CY().upgrades[k], lv = upLevel(k), max = u.costs.length, cost = upgradeCost(k);
+  const w = 262, pad = 14, idx = panelKeys(state.tab).indexOf(k);
+  ctx.save();
+  ctx.font = `14px ${C.font}`;
+  const desc = wrapText(ctx, u.desc || "", w - pad * 2);
+  const unit = u.currency === "hop" ? "폴짝" : "쿨쿨";
+  const rows = [["지금", lv ? u.effects[lv - 1] : "아직 없음"], ["다음", lv < max ? u.effects[lv] : "최대 단계"],
+                ["가격", cost == null ? "-" : `${fmtBig(cost)} ${unit}${u.currency === "hop" && state.game.buys < CY().earlyDiscount.count && !state.tut ? " (할인 중)" : ""}`]];
+  const touch = state.inputMode === "touch";
+  const h = 44 + desc.length * 20 + 10 + rows.length * 24 + (touch ? 26 : 8);
+  const x = Math.max(8 - UI.ox, WIN.x - w - 10), y = clamp(panelRow(idx).y, WIN.y, WIN.y + WIN.h - h);
+  ctx.fillStyle = "rgba(10,16,32,0.96)"; ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill();
+  ctx.strokeStyle = COLORS.yellow; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.stroke();
+  txt(ctx, u.name, x + pad, y + 28, 19, COLORS.white, "left");
+  desc.forEach((l, i) => txt(ctx, l, x + pad, y + 54 + i * 20, 14, "rgba(255,255,255,0.8)", "left", "normal"));
+  let yy = y + 44 + desc.length * 20 + 18;
+  for (const [a, b] of rows) {
+    txt(ctx, a, x + pad, yy, 14, "rgba(255,255,255,0.55)", "left", "normal");
+    txt(ctx, b, x + pad + 46, yy, 14, a === "다음" ? COLORS.yellow : COLORS.white, "left");
+    yy += 24;
+  }
+  if (touch) txt(ctx, "한 번 더 누르면 사요", x + w / 2, y + h - 12, 13, COLORS.yellow, "center", "normal");
+  ctx.restore();
 }
 function toggleAutoThrow() { if (state.game && upLevel("autoThrow") > 0) { state.game.autoOn = !state.game.autoOn; saveGame(); } }
 
@@ -375,28 +432,71 @@ function drawPanel(ctx) {
     if (kul && cost != null) drawIcon(ctx, MOON_PATH, panelRow(i).x + panelRow(i).w - 14 - 22 - String(fmtBig(cost)).length * 12, panelRow(i).y + 20, 0.8, can ? COLORS.yellow : COLORS.white);
   });
   ctx.restore();
+  drawUpgradeTip(ctx);
 }
 
 // ---------- 게임 HUD ----------
+// 왼쪽 위 인구 줄의 작은 아이콘 (선 도형, 가운데 x, y)
+function drawGlobeIcon(ctx, x, y, color) {
+  ctx.save(); ctx.translate(x, y); ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.arc(0, 0, 7.5, 0, Math.PI * 2); ctx.moveTo(-7.5, 0); ctx.lineTo(7.5, 0);
+  ctx.moveTo(0, -7.5); ctx.ellipse(0, 0, 3.4, 7.5, 0, -Math.PI / 2, Math.PI * 1.5); ctx.stroke(); ctx.restore();
+}
+function drawHomeIcon(ctx, x, y, color) {
+  ctx.save(); ctx.translate(x, y); ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(0, -8); ctx.lineTo(8, 0); ctx.moveTo(-5.5, -2); ctx.lineTo(-5.5, 7); ctx.lineTo(5.5, 7); ctx.lineTo(5.5, -2); ctx.stroke(); ctx.restore();
+}
 function drawCycleHUD(ctx) {
-  const g = state.game, bump = 1 + 0.25 * state.hudBump;
-  drawIcon(ctx, CLOUD_PATH, 30, 28, 2, COLORS.white);
-  ctx.save(); ctx.translate(90, 54); ctx.scale(bump, bump);
-  txt(ctx, fmtBig(g.jjalpjjak), 0, 0, 36, COLORS.white, "left"); ctx.restore();
-  drawIcon(ctx, MOON_PATH, 30, 78, 2, COLORS.yellow);
-  txt(ctx, fmtBig(g.kulkul), 90, 104, 30, COLORS.yellow, "left");
-  // 위 가운데: 구간 이름, 잠든 사람 수 / 이 구간이 끝나는 누적 인원, 지금 재우는 사람의 졸음 막대
-  const cx = C.width / 2, zi = curZone();
-  txt(ctx, CY().zones[zi].name, cx, 30, 20, "rgba(255,255,255,0.8)", "center", "normal");
-  txt(ctx, `${fmtBig(g.asleep)} / ${fmtBig(ZONE_END[zi])}`, cx, 68, 40, COLORS.white);
-  const bw = 260, bx = cx - bw / 2, by = 82, pct = clamp(g.gauge, 0, 100);
-  ctx.fillStyle = COLORS.navy; ctx.fillRect(bx, by, bw, 14);
-  ctx.fillStyle = COLORS.yellow; ctx.fillRect(bx, by, bw * pct / 100, 14);
-  ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 1.5; ctx.strokeRect(bx, by, bw, 14);
-  txt(ctx, "졸음", bx - 10, by + 12, 14, "rgba(255,255,255,0.75)", "right", "normal");
-  txt(ctx, `${Math.floor(pct)}%`, bx + bw + 10, by + 12, 14, COLORS.yellow, "left");
-  txt(ctx, fmtTime(g.elapsed), cx, 122, 14, "rgba(255,255,255,0.55)", "center", "normal");
-  if (!(state.inputMode === "touch" && C.width < 1100)) drawControlBar(ctx, C.width / 2);   // 좁은 터치 화면에서는 조이스틱을 가려서 숨겨요
+  const g = state.game, bump = 1 + 0.25 * state.hudBump, zi = curZone();
+  // 왼쪽 위 네 줄: 전체 · 구간 · 쿨쿨 · 폴짝. 아이콘과 글자 크기·색이 모두 같고, 튜토리얼에서 설명하는 줄만 노랗게 바뀌어요
+  const t = state.tut, step = t ? t.step : -1;
+  const hl = { all: step === TUT_DONE, zone: step === TUT_DONE, kul: step === TUT_DONE, hop: step === TUT_HOPS };
+  const rows = [
+    { key: "all", icon: drawGlobeIcon, text: fmtNum(g.asleep) + " / " + fmtNum(TOTAL_PEOPLE) },
+    { key: "zone", icon: drawHomeIcon, text: fmtNum(g.asleep - zoneStart(zi)) + " / " + fmtNum(CY().zones[zi].people) },
+    { key: "kul", icon: (c, x, y, col) => drawIcon(c, MOON_PATH, x - 8.4, y - 8.4, 0.7, col), text: fmtBig(g.kulkul) },
+    { key: "hop", icon: (c, x, y, col) => drawIcon(c, CLOUD_PATH, x - 8.4, y - 8.4, 0.7, col), text: fmtBig(g.jjalpjjak), bump: true },
+  ];
+  rows.forEach((r, i) => {
+    const y = 22 + i * 28, col = hl[r.key] ? COLORS.yellow : COLORS.white;
+    r.icon(ctx, 26, y, col);
+    ctx.save(); ctx.translate(44, y + 6); if (r.bump) ctx.scale(bump, bump);
+    txt(ctx, r.text, 0, 0, 18, col, "left"); ctx.restore();
+  });
+  // 가운데: 졸음 퍼센트 막대만. 퍼센트는 막대 안에 작게
+  const cx = C.width / 2, bw = 280, bh = 24, bx = cx - bw / 2, by = 14, shown = clamp(state.gaugeShown, 0, 100);
+  ctx.save();
+  ctx.fillStyle = "rgba(10,16,32,0.78)"; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, bh / 2); ctx.fill();
+  if (shown > 0.5) {
+    ctx.fillStyle = state.gaugeFlash > 0 ? "#fff6d6" : COLORS.yellow;
+    ctx.beginPath(); ctx.roundRect(bx, by, Math.max(bh, bw * shown / 100), bh, bh / 2); ctx.fill();
+  }
+  ctx.strokeStyle = state.gaugeFlash > 0 ? "#fff6d6" : (hl.hop ? COLORS.yellow : "rgba(255,255,255,0.4)"); ctx.lineWidth = hl.hop ? 3 : 2;
+  ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, bh / 2); ctx.stroke();
+  txt(ctx, `${Math.floor(shown)}%`, cx, by + 17, 13, shown > 50 ? "#1a1f3a" : COLORS.white);
+  ctx.restore();
+  if (state.showControls && !(state.inputMode === "touch" && C.width < 1100)) drawControlBar(ctx, C.width / 2);   // 좁은 터치 화면에서는 조이스틱을 가려서 숨겨요
+}
+
+// 왼쪽 아래 쿨타임 스킬 칸 (스킬을 사면 아이콘과 쿨타임 원이 나와요. 지금은 잠긴 칸만)
+function drawSkillSlots(ctx) {
+  const list = CY().skills.filter(sk => state.game && state.game.skills && state.game.skills[sk.id]);   // 해금된 스킬만 (잠긴 칸은 숨겨요)
+  if (!list.length) return;
+  const size = 52, gap = 10, touch = state.inputMode === "touch";
+  const x0 = 18, y0 = C.height - size - (touch ? 190 : 92);                              // 터치에서는 조이스틱을 피해 위로
+  list.forEach((sk, i) => {
+    const x = x0 + i * (size + gap);
+    ctx.save();
+    ctx.fillStyle = "rgba(10,16,32,0.7)"; ctx.beginPath(); ctx.roundRect(x, y0, size, size, 10); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.roundRect(x, y0, size, size, 10); ctx.stroke(); ctx.setLineDash([]);
+    txt(ctx, sk.key, x + 8, y0 + 16, 13, "rgba(255,255,255,0.55)", "left");
+    txt(ctx, sk.name, x + size / 2, y0 + size - 8, 11, "rgba(255,255,255,0.4)", "center", "normal");
+    ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 2.2; ctx.lineCap = "round";           // 잠금 표시
+    ctx.beginPath(); ctx.roundRect(x + size / 2 - 7, y0 + 24, 14, 10, 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + size / 2, y0 + 24, 5, Math.PI, 0); ctx.stroke();
+    ctx.restore();
+  });
 }
 
 // ---------- 엔딩 ----------
@@ -450,7 +550,7 @@ function tutSkipHit(mx, my) { return !!state.tut && state.tut.step < TUT_DONE &&
 
 // 띄어쓰기 기준으로 줄을 나눠요
 function wrapLines(ctx, s, maxW) {
-  ctx.font = "normal 15px 'Courier New', monospace";
+  ctx.font = `15px ${C.font}`;
   const out = []; let line = "";
   for (const word of s.split(" ")) {
     const t = line ? line + " " + word : word;
@@ -489,12 +589,37 @@ function drawTutorialWorld(ctx) {
   ctx.restore();
 }
 
+// 튜토리얼 상자 왼쪽에 보여 주는 조작 아이콘: 이동 → WASD, 집기 → 마우스 클릭, 던지기 → 꾹 눌렀다 떼기 (터치는 조이스틱)
+const TUT_ICON_W = 120;
+const tutHasIcon = step => step <= 2 && !(step === 1 && state.inputMode === "touch");
+function drawTutIcon(ctx, b, step) {
+  const cx = b.x + 18 + TUT_ICON_W / 2 - 6, cy = b.y + b.h / 2, tm = state.time, touch = state.inputMode === "touch";
+  ctx.save();
+  if (touch) {
+    const r = 24;
+    ctx.strokeStyle = COLORS.white; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    let dx = 0, dy = 0;
+    if (step === 0) { dx = Math.cos(tm * 3) * 10; dy = Math.sin(tm * 3) * 10; }                        // 왼쪽 조이스틱: 이리저리 움직여요
+    else { const p = tm % 1.6; dx = p < 0.9 ? Math.min(1, p / 0.5) * 12 : 0; }                         // 오른쪽 조이스틱: 밀었다 놓아요
+    ctx.fillStyle = COLORS.yellow; ctx.beginPath(); ctx.arc(cx + dx, cy + dy, 9, 0, Math.PI * 2); ctx.fill();
+  } else if (step === 0) {
+    const s = 28, g = 3, lit = Math.floor(tm * 2.5) % 4;                                              // W A S D가 차례로 눌려요
+    drawKeycap(ctx, cx - s / 2, cy - s - g / 2, s, "W", lit === 0);
+    drawKeycap(ctx, cx - s * 1.5 - g, cy + g / 2, s, "A", lit === 1);
+    drawKeycap(ctx, cx - s / 2, cy + g / 2, s, "S", lit === 2);
+    drawKeycap(ctx, cx + s / 2 + g, cy + g / 2, s, "D", lit === 3);
+  } else if (step === 1) {
+    drawMouseIcon(ctx, cx, cy + 4, 62, Math.sin(tm * 7) > 0 ? "left" : null);                         // 클릭: 왼쪽 버튼이 깜빡여요
+  } else {
+    drawMouseIcon(ctx, cx, cy + 4, 62, tm % 2 < 1.2 ? "left" : null);                                 // 꾹 누르고(노랑) 떼면 던져요
+  }
+  ctx.restore();
+}
 function drawTutorial(ctx) {
   const t = state.tut;
   if (!t) return;
   const T = CY().tutorial, st = T.steps[t.step], last = t.step === TUT_DONE;
-  if (t.step === TUT_HOPS) tutPulse(ctx, { x: 14, y: 10, w: 176, h: 54 }, 14);                       // 폴짝 숫자
-  else if (t.step === TUT_OPEN) tutPulse(ctx, UPG_BTN, UPG_BTN.w / 2 + 5);                             // 업그레이드 버튼
+  if (t.step === TUT_OPEN) tutPulse(ctx, UPG_BTN, UPG_BTN.w / 2 + 5);                             // 업그레이드 버튼
   else if (t.step === TUT_BUY && state.panelOpen) tutPulse(ctx, state.tab === "hop" ? panelRow(Math.max(0, panelKeys("hop").indexOf(CY().tutorial.firstUpgrade))) : tabRect(0), 12);
   const L = tutLayout(), b = L.box, n = Math.min(Math.floor(state.game.jjalpjjak), T.hopGoal);
   const sub = ((state.inputMode === "touch" ? st.touch : st.kbm) || st.all).replace("{n}", n).replace("{goal}", T.hopGoal);
@@ -504,8 +629,10 @@ function drawTutorial(ctx) {
   ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 14); ctx.fill();
   ctx.strokeStyle = COLORS.yellow; ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 14); ctx.stroke();
-  txt(ctx, st.title, b.x + 18, b.y + 34, 22, COLORS.yellow, "left");
-  wrapLines(ctx, sub, b.w - 36).slice(0, 3).forEach((ln, i) => txt(ctx, ln, b.x + 18, b.y + 62 + i * 20, 15, "rgba(255,255,255,0.9)", "left", "normal"));
+  const ic = tutHasIcon(t.step), tx = b.x + 18 + (ic ? TUT_ICON_W : 0);
+  if (ic) drawTutIcon(ctx, b, t.step);
+  txt(ctx, st.title, tx, b.y + 34, 22, COLORS.yellow, "left");
+  wrapLines(ctx, sub, b.w - 36 - (ic ? TUT_ICON_W : 0)).slice(0, 3).forEach((ln, i) => txt(ctx, ln, tx, b.y + 62 + i * 20, 15, "rgba(255,255,255,0.9)", "left", "normal"));
   if (!last) {
     const s = L.skip, hov = hitRect(s, state.mouse.x, state.mouse.y);
     ctx.fillStyle = hov ? "rgba(245,196,81,0.22)" : "rgba(255,255,255,0.08)";
@@ -574,6 +701,6 @@ function render(ctx) {
   if (state.phase === "playing" && state.game) drawTutorialWorld(ctx);
   ctx.restore();
   // HUD는 플레이 중에만 보여요 (사람 게이지, 업그레이드 버튼과 창도 같이)
-  if (state.phase === "playing" && state.game) { drawCycleHUD(ctx); drawScreenPopups(ctx); drawSticks(ctx); drawGearButton(ctx); drawUpgradeButton(ctx); drawPanel(ctx); drawTutorial(ctx); }
+  if (state.phase === "playing" && state.game) { drawCycleHUD(ctx); drawScreenPopups(ctx); drawSkillSlots(ctx); drawSticks(ctx); drawGearButton(ctx); drawUpgradeButton(ctx); drawPanel(ctx); drawTutorial(ctx); }
   drawScreens(ctx);
 }

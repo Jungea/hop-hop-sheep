@@ -69,15 +69,15 @@ function drawFence(ctx) {
 
 // ---------- 조작 안내 아이콘 (도형으로 그려요) ----------
 // 키보드 키: 게임 화면처럼 납작한 스타일. 어두운 남색 바탕 + 흰 테두리 + 흰 글자 (마우스 아이콘과 같은 선 굵기)
-function drawKeycap(ctx, x, y, s, letter) {
+function drawKeycap(ctx, x, y, s, letter, hl) {          // hl: 눌린 모양(노란 칸)
   ctx.save();
   ctx.lineJoin = "round";
-  ctx.fillStyle = COLORS.house;                    // 집과 같은 어두운 남색
+  ctx.fillStyle = hl ? COLORS.yellow : COLORS.house;   // 집과 같은 어두운 남색, 눌리면 노랑
   ctx.beginPath(); ctx.roundRect(x, y, s, s, s * 0.2); ctx.fill();
   ctx.strokeStyle = COLORS.white; ctx.lineWidth = Math.max(2, s * 0.075);
   ctx.beginPath(); ctx.roundRect(x, y, s, s, s * 0.2); ctx.stroke();
-  ctx.fillStyle = COLORS.white;
-  ctx.font = `bold ${Math.round(s * 0.5)}px 'Courier New', monospace`;
+  ctx.fillStyle = hl ? "#1a1f3a" : COLORS.white;
+  ctx.font = `${Math.round(s * 0.5)}px ${C.font}`;
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillText(letter, x + s / 2, y + s * 0.53);
   ctx.restore();
@@ -116,7 +116,7 @@ function drawControls(ctx, cx, cy, sc, alpha) {
   ctx.globalAlpha = alpha;
   const label = (text, x, y) => {
     ctx.fillStyle = COLORS.white;
-    ctx.font = `${Math.max(13, Math.round(16 * sc))}px 'Courier New', monospace`;
+    ctx.font = `${Math.max(13, Math.round(16 * sc))}px ${C.font}`;
     ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
     ctx.fillText(text, x, y);
   };
@@ -152,7 +152,7 @@ function drawTouchControls(ctx, cx, cy, sc, alpha) {
   const ring = (x, y, rad) => { ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.stroke(); };
   const dot = (x, y, rad) => { ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill(); };
   const label = (text, x) => {
-    ctx.font = `${fontPx}px 'Courier New', monospace`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    ctx.font = `${fontPx}px ${C.font}`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
     ctx.fillText(text, x, ly);
   };
   // 탭 = 이동

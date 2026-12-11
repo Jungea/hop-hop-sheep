@@ -31,10 +31,14 @@ const state = {
   tab: "hop",                // 업그레이드 창 탭: "hop"(폴짝으로 사요) / "kulkul"(쿨쿨로 사요)
   panelOpen: false,          // 업그레이드 창이 열려 있는지 (열어도 게임은 계속 돌아가요)
   panelFlash: {},            // 구매한 줄이 반짝이는 시간
+  panelSel: null,            // 터치에서 한 번 눌러 설명을 열어 둔 업그레이드 (한 번 더 누르면 사요)
   screenPopups: [],          // 화면 좌표 팝업(집의 z)
+  houseOff: [],              // 누른 집 창문이 다시 켜질 수 있는 시간 (집마다)
   zoneToast: null,           // 새 구간 안내 { text, t }
   endingPending: false, endingTimer: 0, endingAt: 0, ending: null,
   saveTimer: 0,
+  showControls: false,       // 아래 조작법 안내 바를 보일지 (일시정지 메뉴에서 켜고 꺼요)
+  gaugeShown: 0, gaugeWrap: false, gaugeFlash: 0,   // 졸음 막대 연출: 화면에 보이는 값, 100%를 채우고 비우는 중인지, 반짝임
 };
 
 // ============================================================
@@ -75,7 +79,7 @@ const Particles = {
   },
   drawPopups(ctx) {
     ctx.textAlign = "center";
-    ctx.font = "bold 26px 'Courier New', monospace";
+    ctx.font = `26px ${C.font}`;
     for (const p of state.popups) {
       const k = p.life / p.max;
       const pop = k < 0.2 ? 0.6 + k / 0.2 * 0.6 : 1.2 - (k - 0.2) * 0.25;

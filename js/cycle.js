@@ -24,6 +24,14 @@ function fmtBig(n) {
   const b = n >= 999.5e6, v = b ? n / 1e9 : n / 1e6;
   return (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)) + (b ? "B" : "M");
 }
+// 인구는 우리말 단위로: 90,000 → 9만, 1,000,000,000 → 10억
+function fmtPop(n) {
+  n = Math.floor(n);
+  const t = v => String(Math.round(v * 100) / 100);
+  if (n >= 1e8) return t(n / 1e8) + "억";
+  if (n >= 1e4) return t(n / 1e4) + "만";
+  return n.toLocaleString("en-US");
+}
 const fmtTime = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 const hitRect = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
@@ -56,7 +64,7 @@ function saveGame() {
   const g = state.game;
   storeSet(CY().saveKey, JSON.stringify({
     v: CY().saveVersion, tutorialDone: state.tutorialDone,
-    game: g ? { elapsed: g.elapsed, jjalpjjak: g.jjalpjjak, kulkul: g.kulkul, asleep: g.asleep, gauge: g.gauge, up: g.up, autoOn: g.autoOn, finished: g.finished } : null,
+    game: g ? { elapsed: g.elapsed, jjalpjjak: g.jjalpjjak, kulkul: g.kulkul, asleep: g.asleep, gauge: g.gauge, up: g.up, autoOn: g.autoOn, finished: g.finished, buys: g.buys } : null,
   }));
 }
 
@@ -68,8 +76,8 @@ function applySave(d) {
     for (const k in CY().upgrades) up[k] = clamp(((r.up && r.up[k]) | 0), 0, CY().upgrades[k].costs.length);
     state.game = {
       elapsed: +r.elapsed || 0, jjalpjjak: +r.jjalpjjak || 0, kulkul: +r.kulkul || 0,
-      asleep: clamp(Math.floor(+r.asleep || 0), 0, TOTAL_PEOPLE), gauge: clamp(Math.floor(+r.gauge || 0), 0, 99),
-      up, autoOn: r.autoOn !== false, finished: !!r.finished,
+      asleep: clamp(Math.floor(+r.asleep || 0), 0, TOTAL_PEOPLE), gauge: clamp(Math.round((+r.gauge || 0) * 10) / 10, 0, 99.9),
+      up, autoOn: r.autoOn !== false, finished: !!r.finished, buys: Math.max(0, r.buys | 0),
     };
   }
 }
@@ -94,14 +102,17 @@ function upgradeCost(k) {
   if (lv >= u.costs.length) return null;
   const T = CY().tutorial;
   if (state.tut && k === T.firstUpgrade && lv === 0) return T.firstPrice;      // 튜토리얼 동안 첫 구매는 싸요
-  return u.currency === "hop" ? Math.ceil(u.costs[lv] * priceMult()) : u.costs[lv];
+  if (u.currency !== "hop") return u.costs[lv];
+  const early = state.game.buys < CY().earlyDiscount.count ? CY().earlyDiscount.mult : 1;     // 튜토리얼 직후 몇 번은 싸요
+  return Math.ceil(u.costs[lv] * priceMult() * early);
 }
 const upgradeMoney = k => (CY().upgrades[k].currency === "hop" ? state.game.jjalpjjak : state.game.kulkul);
 function canBuyUpgrade(k) { const c = state.game ? upgradeCost(k) : null; return c != null && upgradeMoney(k) >= c; }
 function buyUpgrade(k) {
   if (!canBuyUpgrade(k)) return false;
   const g = state.game, c = upgradeCost(k);
-  if (CY().upgrades[k].currency === "hop") g.jjalpjjak -= c; else g.kulkul -= c;
+  const tutBuy = !!state.tut && k === CY().tutorial.firstUpgrade && g.up[k] === 0;          // 튜토리얼의 첫 구매는 세지 않아요
+  if (CY().upgrades[k].currency === "hop") { g.jjalpjjak -= c; if (!tutBuy) g.buys++; } else g.kulkul -= c;
   g.up[k]++;
   state.panelFlash[k] = 0.35;
   applyStats();
@@ -123,12 +134,37 @@ function houseX(i) {
 function addSleep(amount) {
   const g = state.game;
   if (!g || g.finished || state.endingPending || amount <= 0) return;
-  g.gauge += amount;
+  g.gauge = Math.round((g.gauge + amount) * 10) / 10;                   // 0.1% 단위로만 쌓아서 소수 오차를 막아요
   if (g.gauge >= 100) {
     const n = Math.floor(g.gauge / 100);
     g.gauge -= n * 100;
+    state.gaugeWrap = true;                  // 막대가 100%까지 찼다가 비워져요
     wakeToSleep(n);
   }
+}
+
+// ---------- 하늘 집의 창문 ----------
+// 창문은 집마다 따로 랜덤으로 켜졌다 꺼져요. 켜진 창문을 누르면 졸음이 조금 차고 한동안 꺼져요
+const houseHeight = i => 28 + Math.round(((i * 7) % 5) * 1.5);
+function houseWindowLit(i) {
+  if (state.time < (state.houseOff[i] || 0)) return false;
+  const slot = Math.floor(state.time * 0.3 + hash2(i, 7) * 20);
+  return hash2(i, slot) > 0.35;
+}
+function houseClick(mx, my) {
+  const g = state.game;
+  if (state.phase !== "playing" || state.paused || !g || g.finished || state.endingPending || state.tut) return false;
+  const w = CY().houseWidth;
+  for (let i = 0; i < CY().houseCount; i++) {
+    const h = houseHeight(i);
+    if (!hitRect({ x: houseX(i) - 4, y: C.horizon - h - 4, w: w + 8, h: h + 4 }, mx, my) || !houseWindowLit(i)) continue;
+    const W = CY().windowTap, gain = W.gain;
+    state.houseOff[i] = state.time + W.offTime[0] + Math.random() * (W.offTime[1] - W.offTime[0]);
+    Particles.screenPopup(houseX(i) + w / 2, C.horizon - h - 8, "+" + gain + "%");
+    addSleep(gain);
+    return true;
+  }
+  return false;
 }
 
 // 사람 n명이 잠들었어요: 쿨쿨 +n, 구간이 바뀌었는지 보고, 모두 잠들면 엔딩으로
@@ -172,12 +208,12 @@ function onSheepCleared(sheep) {
 function newGame() {
   const up = {};
   for (const k in CY().upgrades) up[k] = 0;
-  state.game = { elapsed: 0, jjalpjjak: 0, kulkul: 0, asleep: 0, gauge: 0, up, autoOn: true, finished: false };
+  state.game = { elapsed: 0, jjalpjjak: 0, kulkul: 0, asleep: 0, gauge: 0, up, autoOn: true, finished: false, buys: 0 };
   state.saveTimer = 0;
 }
 
 function resetWorld() {
-  state.sheep = []; state.particles = []; state.popups = []; state.screenPopups = []; state.zoneToast = null;
+  state.sheep = []; state.particles = []; state.popups = []; state.screenPopups = []; state.zoneToast = null; state.houseOff = [];
   state.hop = 0; state.hudBump = 0; state.spawnTimer = 0;
   state.keys = {}; state.paused = false; state.endingPending = false;
 }
@@ -189,6 +225,7 @@ function startGame(fresh, replayTutorial) {
   if (state.game.up[CY().tutorial.firstUpgrade] > 0) state.tutorialDone = true;      // 이미 사 봤다면 튜토리얼은 끝난 걸로 봐요
   state.tut = state.tutorialDone ? null : { step: 0, moved: 0, t: 0, px: null, py: null };   // init()보다 먼저 정해야 처음 양이 일반 양으로만 깔려요
   resetWorld();
+  state.gaugeShown = state.game.gauge; state.gaugeWrap = false; state.gaugeFlash = 0;
   state.tab = "hop"; state.panelOpen = false;
   applyStats();
   init();
@@ -221,6 +258,15 @@ function updateCycle(dt) {
   updateTutorial(dt);
   if (!state.endingPending) g.elapsed += dt;
   else { state.endingTimer -= dt; if (state.endingTimer <= 0) finishGame(); }
+  // 졸음 막대: 실제 값을 부드럽게 따라가요. 사람이 잠들면 100%까지 차고 반짝인 뒤 비워져요
+  if (state.gaugeWrap) {
+    state.gaugeShown = Math.min(100, state.gaugeShown + dt * 260);
+    if (state.gaugeShown >= 100) { state.gaugeShown = 0; state.gaugeWrap = false; state.gaugeFlash = 0.7; }
+  } else {
+    state.gaugeShown += (g.gauge - state.gaugeShown) * Math.min(1, dt * 12);
+    if (Math.abs(g.gauge - state.gaugeShown) < 0.05) state.gaugeShown = g.gauge;
+  }
+  state.gaugeFlash = Math.max(0, state.gaugeFlash - dt);
   if (state.zoneToast) { state.zoneToast.t += dt; if (state.zoneToast.t > CY().zoneToastTime) state.zoneToast = null; }
   state.saveTimer += dt;
   if (state.saveTimer >= CY().autoSaveInterval) { state.saveTimer = 0; saveGame(); }
