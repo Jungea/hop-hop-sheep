@@ -271,8 +271,8 @@ function updateCycle(dt) {
 }
 
 // ---------- 튜토리얼: 첫 게임에서 한 번만 ----------
-// 단계: 0 이동 → 1 집기 → 2 던지기 → 3 폴짝 설명(막대) → 4 폴짝 5개 모으기 → 5 업그레이드 열기 → 6 스피드 구매 → 7 마무리 문구
-const TUT_HOPS = 3, TUT_GOAL = 4, TUT_OPEN = 5, TUT_BUY = 6, TUT_DONE = 7;
+// 단계: 0 집기(양에게 이동) → 1 던지기 → 2 폴짝 설명(막대) → 3 폴짝 5개 모으기 → 4 업그레이드 열기 → 5 스피드 사기 → 6 마무리
+const TUT_HOPS = 2, TUT_GOAL = 3, TUT_OPEN = 4, TUT_BUY = 5, TUT_DONE = 6;
 const tutLazyOnly = () => !!state.tut && state.tut.step < TUT_OPEN;   // 폴짝을 모으는 동안은 일반 양만 나와요
 function skipTutorial() { state.tutorialDone = true; state.tut = null; for (const s of state.sheep) s.frozen = false; saveGame(); }
 
@@ -297,13 +297,9 @@ function updateTutorial(dt) {
   const t = state.tut, g = state.game, p = state.player;
   if (!t || !g || !p) return;
   const T = CY().tutorial;
-  if (t.step === 0) {                                              // 이동
-    if (t.px != null) t.moved += Math.hypot(p.x - t.px, p.y - t.py);
-    t.px = p.x; t.py = p.y;
-    if (t.moved >= T.moveDist) t.step = 1;
-  } else if (t.step === 1) {                                       // 집기
-    if (p.carried.length) t.step = 2;
-  } else if (t.step === 2) {                                       // 첫 양 넘기기
+  if (t.step === 0) {                                              // 집기 (양에게 이동)
+    if (p.carried.length) t.step = 1;
+  } else if (t.step === 1) {                                       // 첫 양 넘기기
     if (state.hop >= 1) { t.step = TUT_HOPS; t.t = 0; }
   } else if (t.step === TUT_HOPS) {                                // 폴짝이 쌓이는 걸 졸음 막대로 설명 (잠깐 보여 주고 다음으로)
     t.t += dt;

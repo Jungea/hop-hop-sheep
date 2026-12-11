@@ -636,7 +636,7 @@ function tutPulse(ctx, r, rad) {
 // 집기 단계: 가장 가까운 느긋한 양 머리 위에 화살표 (월드 좌표, 카메라 안에서 그려요)
 function drawTutorialWorld(ctx) {
   const t = state.tut;
-  if (t && t.step === 2 && state.inputMode !== "touch") {                    // 던질 곳: 울타리 너머의 노란 원 (플레이어 높이를 따라가요)
+  if (t && t.step === 1 && state.inputMode !== "touch") {                    // 던질 곳: 울타리 너머의 노란 원 (플레이어 높이를 따라가요)
     const v0 = viewRect(), p0 = state.player;
     const tx = Math.min(C.fenceX + 90, v0.right - 50), ty = clamp(p0.y, v0.top + 60, v0.bottom - 60), pr = 22 + Math.sin(state.time * 5) * 4;
     ctx.save();
@@ -645,7 +645,7 @@ function drawTutorialWorld(ctx) {
     ctx.fillStyle = COLORS.yellow; ctx.beginPath(); ctx.arc(tx, ty, 6, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
-  if (!t || t.step !== 1) return;
+  if (!t || t.step !== 0) return;
   const p = state.player, v = viewRect();
   let best = null, bd = Infinity;
   for (const s of state.sheep) {
@@ -662,9 +662,10 @@ function drawTutorialWorld(ctx) {
   ctx.restore();
 }
 
-// 튜토리얼 상자 왼쪽에 보여 주는 조작 아이콘: 이동 → WASD, 집기 → 마우스 클릭, 던지기 → 꾹 눌렀다 떼기 (터치는 조이스틱)
+// 튜토리얼 상자 왼쪽에 보여 주는 조작 아이콘: 이동(움직이기, 양에게 가기) → WASD, 던지기 → 꾹 눌렀다 떼기 (터치는 조이스틱)
 const TUT_ICON_W = 120;
-const tutHasIcon = step => step === 0 || step === 2;      // 잡기는 가까이 가면 저절로 되니까 아이콘이 없어요
+const tutHasIcon = step => step <= 1;
+const tutMoveIcon = step => step === 0;                   // 양에게 이동하기는 이동 아이콘, 던지기는 마우스 아이콘이에요
 function drawTutIcon(ctx, b, step) {
   const cx = b.x + 18 + TUT_ICON_W / 2 - 6, cy = b.y + b.h / 2, tm = state.time, touch = state.inputMode === "touch";
   ctx.save();
@@ -672,10 +673,10 @@ function drawTutIcon(ctx, b, step) {
     const r = 24;
     ctx.strokeStyle = COLORS.white; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
     let dx = 0, dy = 0;
-    if (step === 0) { dx = Math.cos(tm * 3) * 10; dy = Math.sin(tm * 3) * 10; }                        // 왼쪽 조이스틱: 이리저리 움직여요
+    if (tutMoveIcon(step)) { dx = Math.cos(tm * 3) * 10; dy = Math.sin(tm * 3) * 10; }                        // 왼쪽 조이스틱: 이리저리 움직여요
     else { const p = tm % 1.6; dx = p < 0.9 ? Math.min(1, p / 0.5) * 12 : 0; }                         // 오른쪽 조이스틱: 밀었다 놓아요
     ctx.fillStyle = COLORS.yellow; ctx.beginPath(); ctx.arc(cx + dx, cy + dy, 9, 0, Math.PI * 2); ctx.fill();
-  } else if (step === 0) {
+  } else if (tutMoveIcon(step)) {
     const s = 28, g = 3, lit = Math.floor(tm * 2.5) % 4;                                              // W A S D가 차례로 눌려요
     drawKeycap(ctx, cx - s / 2, cy - s - g / 2, s, "W", lit === 0);
     drawKeycap(ctx, cx - s * 1.5 - g, cy + g / 2, s, "A", lit === 1);
