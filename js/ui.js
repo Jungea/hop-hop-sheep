@@ -7,9 +7,9 @@
 const MOON_PATH = new Path2D("M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z");   // Lucide moon
 // 업그레이드 창: 화면 오른쪽 위의 버튼(또는 Tab)으로 열고 닫아요. 평소에는 화면을 가리지 않아요
 // 업그레이드 창: WIN은 창 안쪽 좌표 (왼쪽 위가 0,0)이고, 화면 어디에 얼마나 크게 놓이는지는 PANEL이 정해요 (layoutScreen)
-// 휴대폰처럼 작은 화면에서는 창을 키우고 칸을 3열로 바꿔요
-const WIN = { x: 0, y: 0, w: 300, h: 490 };
-const PANEL = { x: 880, y: 80, s: 1, cols: 2, phone: false, portrait: false };
+// 휴대폰처럼 작은 화면에서는 창을 키워요
+const WIN = { x: 0, y: 0, w: 440, h: 380 };
+const PANEL = { x: 820, y: 80, s: 1, cols: 3, phone: false, portrait: false };
 const pmx = () => (state.mouse.x - PANEL.x) / PANEL.s, pmy = () => (state.mouse.y - PANEL.y) / PANEL.s;   // 창 안쪽 좌표로 바꾼 마우스 위치
 const toReal = r => ({ x: PANEL.x + r.x * PANEL.s, y: PANEL.y + r.y * PANEL.s, w: r.w * PANEL.s, h: r.h * PANEL.s });   // 창 안쪽 좌표 → 화면 좌표
 const UPG_BTN = { x: 1136, y: 12, w: 60, h: 60 };        // 창을 여닫는 아이콘 버튼 (위쪽 화살표)
@@ -70,13 +70,13 @@ function layoutScreen() {
   UI.ox = (W - 1280) / 2; UI.oy = (H - 720) / 2;
   // 업그레이드 창 배치. 화면에 실제로 보이는 크기(k)가 작으면 휴대폰으로 보고 키워요
   const k = Math.min(innerWidth / W, innerHeight / H), portrait = W < H;
-  PANEL.phone = k < 0.75; PANEL.portrait = portrait; PANEL.cols = PANEL.phone ? 3 : 2;
-  WIN.w = PANEL.cols === 3 ? 440 : 300; WIN.h = PANEL.cols === 3 ? 380 : 490;
+  PANEL.phone = k < 0.75; PANEL.portrait = portrait;
+  WIN.w = 440; WIN.h = 380;                           // 칸은 3열 × 2줄 (한 탭에 6칸)
   PANEL.s = 1; PANEL.y = 80;
   if (PANEL.phone) {                                  // 세로: 너비를 꽉 채우고 설명 상자는 아래 / 가로: 설명 상자는 왼쪽
     PANEL.s = Math.min(2.4, portrait ? (W - 16) / WIN.w : (W - 16) / (WIN.w + 272), (H - 96) / (WIN.h + (portrait ? 230 : 0)));
     PANEL.x = portrait ? (W - WIN.w * PANEL.s) / 2 : W - 8 - WIN.w * PANEL.s;
-  } else PANEL.x = W - 320;
+  } else PANEL.x = W - 460;
   WIN_CLOSE.x = WIN.w - 44; WIN_CLOSE.y = 6;
   UPG_BTN.x = W - 144; SET_BTN.x = W - 76;
   STICK.move.x = 170; STICK.aim.x = W - 170;
@@ -256,7 +256,7 @@ function drawScreenPopups(ctx) {
 
 // ---------- 오른쪽 업그레이드 창 (폴짝 / 쿨쿨) ----------
 function tabRect(i) { const w = (WIN.w - 30) / 2; return { x: 10 + i * (w + 10), y: 108, w, h: 34 }; }
-// 업그레이드 칸: 2열 × 3행 (휴대폰은 3열 × 2행), 한 탭에 6칸
+// 업그레이드 칸: 3열 × 2행, 한 탭에 6칸
 const PANEL_SLOTS = 6;
 // 누를 수 있는 곳은 네모 칸이 아니라 동그라미 아이콘이에요 (손가락이 닿기 쉽게 조금 넉넉하게)
 function panelHit(i, mx, my) { const r = panelRow(i); return Math.hypot(mx - (r.x + 44), my - (r.y + 40)) <= 38; }
