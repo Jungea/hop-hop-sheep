@@ -283,7 +283,7 @@ function drawUpgradeTip(ctx) {
   const desc = wrapText(ctx, u.desc || "", w - pad * 2);
   const unit = u.currency === "hop" ? "폴짝" : "쿨쿨";
   const rows = [["지금", lv ? u.effects[lv - 1] : "아직 없음"], ["다음", lv < max ? u.effects[lv] : "최대 단계"],
-                ["가격", cost == null ? "-" : `${fmtBig(cost)} ${unit}${u.currency === "hop" && state.game.buys < CY().earlyDiscount.count && !state.tut ? " (할인 중)" : ""}`]];
+                ["가격", cost == null ? "-" : `${fmtBig(cost)} ${unit}`]];
   const touch = state.inputMode === "touch";
   const h = 44 + desc.length * 20 + 10 + rows.length * 24 + (touch ? 26 : 8);
   const x = Math.max(8 - UI.ox, WIN.x - w - 10), y = clamp(panelRow(idx).y, WIN.y, WIN.y + WIN.h - h);
@@ -450,7 +450,7 @@ function drawCycleHUD(ctx) {
   const g = state.game, bump = 1 + 0.25 * state.hudBump, zi = curZone();
   // 왼쪽 위 네 줄: 전체 · 구간 · 쿨쿨 · 폴짝. 아이콘과 글자 크기·색이 모두 같고, 튜토리얼에서 설명하는 줄만 노랗게 바뀌어요
   const t = state.tut, step = t ? t.step : -1;
-  const hl = { all: step === TUT_DONE, zone: step === TUT_DONE, kul: step === TUT_DONE, hop: step === TUT_HOPS };
+  const hl = { all: step === TUT_DONE, zone: step === TUT_DONE, kul: step === TUT_DONE, hop: step === TUT_GOAL, bar: step === TUT_HOPS };
   const rows = [
     { key: "all", icon: drawGlobeIcon, text: fmtNum(g.asleep) + " / " + fmtNum(TOTAL_PEOPLE) },
     { key: "zone", icon: drawHomeIcon, text: fmtNum(g.asleep - zoneStart(zi)) + " / " + fmtNum(CY().zones[zi].people) },
@@ -458,11 +458,16 @@ function drawCycleHUD(ctx) {
     { key: "hop", icon: (c, x, y, col) => drawIcon(c, CLOUD_PATH, x - 8.4, y - 8.4, 0.7, col), text: fmtBig(g.jjalpjjak), bump: true },
   ];
   rows.forEach((r, i) => {
-    const y = 22 + i * 28, col = hl[r.key] ? COLORS.yellow : COLORS.white;
+    const y = 22 + i * 28, on = hl[r.key], col = on ? COLORS.yellow : COLORS.white;
+    ctx.save();
+    if (on) { ctx.translate(10, y); ctx.scale(1.2, 1.2); ctx.translate(-10, -y); }          // 튜토리얼에서 설명하는 줄은 조금 크게
     r.icon(ctx, 26, y, col);
     ctx.save(); ctx.translate(44, y + 6); if (r.bump) ctx.scale(bump, bump);
     txt(ctx, r.text, 0, 0, 18, col, "left"); ctx.restore();
+    ctx.restore();
   });
+  if (hl.hop) tutPulse(ctx, { x: 8, y: 94, w: 160, h: 26 }, 12);                              // 폴짝 줄
+  if (hl.all) tutPulse(ctx, { x: 8, y: 8, w: 270, h: 84 }, 12);                               // 전체·구간·쿨쿨 세 줄
   // 가운데: 졸음 퍼센트 막대만. 퍼센트는 막대 안에 작게
   const cx = C.width / 2, bw = 280, bh = 24, bx = cx - bw / 2, by = 14, shown = clamp(state.gaugeShown, 0, 100);
   ctx.save();
@@ -471,10 +476,20 @@ function drawCycleHUD(ctx) {
     ctx.fillStyle = state.gaugeFlash > 0 ? "#fff6d6" : COLORS.yellow;
     ctx.beginPath(); ctx.roundRect(bx, by, Math.max(bh, bw * shown / 100), bh, bh / 2); ctx.fill();
   }
-  ctx.strokeStyle = state.gaugeFlash > 0 ? "#fff6d6" : (hl.hop ? COLORS.yellow : "rgba(255,255,255,0.4)"); ctx.lineWidth = hl.hop ? 3 : 2;
+  ctx.strokeStyle = state.gaugeFlash > 0 ? "#fff6d6" : (hl.bar ? COLORS.yellow : "rgba(255,255,255,0.4)"); ctx.lineWidth = hl.bar ? 3 : 2;
   ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, bh / 2); ctx.stroke();
   txt(ctx, `${Math.floor(shown)}%`, cx, by + 17, 13, shown > 50 ? "#1a1f3a" : COLORS.white);
   ctx.restore();
+  if (hl.bar) {                                                                           // 폴짝 설명 단계: 졸음 막대를 펄스와 화살표로 가리켜요
+    ctx.save();
+    ctx.fillStyle = "rgba(245,196,81,0.2)"; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, bh / 2); ctx.fill();
+    ctx.restore();
+    tutPulse(ctx, { x: bx, y: by, w: bw, h: bh }, bh / 2 + 5);
+    const ay = by + bh + 16 + Math.sin(state.time * 6) * 4;
+    ctx.save(); ctx.fillStyle = COLORS.yellow; ctx.strokeStyle = "#1a1f3a"; ctx.lineWidth = 2; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(cx, ay - 10); ctx.lineTo(cx - 10, ay + 6); ctx.lineTo(cx + 10, ay + 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
   if (state.showControls && !(state.inputMode === "touch" && C.width < 1100)) drawControlBar(ctx, C.width / 2);   // 좁은 터치 화면에서는 조이스틱을 가려서 숨겨요
 }
 
@@ -572,6 +587,15 @@ function tutPulse(ctx, r, rad) {
 // 집기 단계: 가장 가까운 느긋한 양 머리 위에 화살표 (월드 좌표, 카메라 안에서 그려요)
 function drawTutorialWorld(ctx) {
   const t = state.tut;
+  if (t && t.step === 2 && state.inputMode !== "touch") {                    // 던질 곳: 울타리 너머의 노란 원 (플레이어 높이를 따라가요)
+    const v0 = viewRect(), p0 = state.player;
+    const tx = Math.min(C.fenceX + 90, v0.right - 50), ty = clamp(p0.y, v0.top + 60, v0.bottom - 60), pr = 22 + Math.sin(state.time * 5) * 4;
+    ctx.save();
+    ctx.fillStyle = "rgba(245,196,81,0.25)"; ctx.strokeStyle = COLORS.yellow; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(tx, ty, pr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = COLORS.yellow; ctx.beginPath(); ctx.arc(tx, ty, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
   if (!t || t.step !== 1) return;
   const p = state.player, v = viewRect();
   let best = null, bd = Infinity;
@@ -591,7 +615,7 @@ function drawTutorialWorld(ctx) {
 
 // 튜토리얼 상자 왼쪽에 보여 주는 조작 아이콘: 이동 → WASD, 집기 → 마우스 클릭, 던지기 → 꾹 눌렀다 떼기 (터치는 조이스틱)
 const TUT_ICON_W = 120;
-const tutHasIcon = step => step <= 2 && !(step === 1 && state.inputMode === "touch");
+const tutHasIcon = step => step === 0 || step === 2;      // 잡기는 가까이 가면 저절로 되니까 아이콘이 없어요
 function drawTutIcon(ctx, b, step) {
   const cx = b.x + 18 + TUT_ICON_W / 2 - 6, cy = b.y + b.h / 2, tm = state.time, touch = state.inputMode === "touch";
   ctx.save();
@@ -608,8 +632,6 @@ function drawTutIcon(ctx, b, step) {
     drawKeycap(ctx, cx - s * 1.5 - g, cy + g / 2, s, "A", lit === 1);
     drawKeycap(ctx, cx - s / 2, cy + g / 2, s, "S", lit === 2);
     drawKeycap(ctx, cx + s / 2 + g, cy + g / 2, s, "D", lit === 3);
-  } else if (step === 1) {
-    drawMouseIcon(ctx, cx, cy + 4, 62, Math.sin(tm * 7) > 0 ? "left" : null);                         // 클릭: 왼쪽 버튼이 깜빡여요
   } else {
     drawMouseIcon(ctx, cx, cy + 4, 62, tm % 2 < 1.2 ? "left" : null);                                 // 꾹 누르고(노랑) 떼면 던져요
   }
@@ -622,7 +644,7 @@ function drawTutorial(ctx) {
   if (t.step === TUT_OPEN) tutPulse(ctx, UPG_BTN, UPG_BTN.w / 2 + 5);                             // 업그레이드 버튼
   else if (t.step === TUT_BUY && state.panelOpen) tutPulse(ctx, state.tab === "hop" ? panelRow(Math.max(0, panelKeys("hop").indexOf(CY().tutorial.firstUpgrade))) : tabRect(0), 12);
   const L = tutLayout(), b = L.box, n = Math.min(Math.floor(state.game.jjalpjjak), T.hopGoal);
-  const sub = ((state.inputMode === "touch" ? st.touch : st.kbm) || st.all).replace("{n}", n).replace("{goal}", T.hopGoal);
+  const sub = ((state.inputMode === "touch" ? st.touch : st.kbm) || st.all).replace("{n}", n).replaceAll("{goal}", T.hopGoal);
   ctx.save();
   ctx.globalAlpha = last ? clamp((T.doneTime - t.t) / 0.5, 0, 1) : 1;
   ctx.fillStyle = "rgba(10,16,32,0.9)";

@@ -64,7 +64,7 @@ function saveGame() {
   const g = state.game;
   storeSet(CY().saveKey, JSON.stringify({
     v: CY().saveVersion, tutorialDone: state.tutorialDone,
-    game: g ? { elapsed: g.elapsed, jjalpjjak: g.jjalpjjak, kulkul: g.kulkul, asleep: g.asleep, gauge: g.gauge, up: g.up, autoOn: g.autoOn, finished: g.finished, buys: g.buys } : null,
+    game: g ? { elapsed: g.elapsed, jjalpjjak: g.jjalpjjak, kulkul: g.kulkul, asleep: g.asleep, gauge: g.gauge, up: g.up, autoOn: g.autoOn, finished: g.finished } : null,
   }));
 }
 
@@ -77,7 +77,7 @@ function applySave(d) {
     state.game = {
       elapsed: +r.elapsed || 0, jjalpjjak: +r.jjalpjjak || 0, kulkul: +r.kulkul || 0,
       asleep: clamp(Math.floor(+r.asleep || 0), 0, TOTAL_PEOPLE), gauge: clamp(Math.round((+r.gauge || 0) * 10) / 10, 0, 99.9),
-      up, autoOn: r.autoOn !== false, finished: !!r.finished, buys: Math.max(0, r.buys | 0),
+      up, autoOn: r.autoOn !== false, finished: !!r.finished,
     };
   }
 }
@@ -103,16 +103,14 @@ function upgradeCost(k) {
   const T = CY().tutorial;
   if (state.tut && k === T.firstUpgrade && lv === 0) return T.firstPrice;      // 튜토리얼 동안 첫 구매는 싸요
   if (u.currency !== "hop") return u.costs[lv];
-  const early = state.game.buys < CY().earlyDiscount.count ? CY().earlyDiscount.mult : 1;     // 튜토리얼 직후 몇 번은 싸요
-  return Math.ceil(u.costs[lv] * priceMult() * early);
+  return Math.ceil(u.costs[lv] * priceMult());
 }
 const upgradeMoney = k => (CY().upgrades[k].currency === "hop" ? state.game.jjalpjjak : state.game.kulkul);
 function canBuyUpgrade(k) { const c = state.game ? upgradeCost(k) : null; return c != null && upgradeMoney(k) >= c; }
 function buyUpgrade(k) {
   if (!canBuyUpgrade(k)) return false;
   const g = state.game, c = upgradeCost(k);
-  const tutBuy = !!state.tut && k === CY().tutorial.firstUpgrade && g.up[k] === 0;          // 튜토리얼의 첫 구매는 세지 않아요
-  if (CY().upgrades[k].currency === "hop") { g.jjalpjjak -= c; if (!tutBuy) g.buys++; } else g.kulkul -= c;
+  if (CY().upgrades[k].currency === "hop") g.jjalpjjak -= c; else g.kulkul -= c;
   g.up[k]++;
   state.panelFlash[k] = 0.35;
   applyStats();
@@ -208,7 +206,7 @@ function onSheepCleared(sheep) {
 function newGame() {
   const up = {};
   for (const k in CY().upgrades) up[k] = 0;
-  state.game = { elapsed: 0, jjalpjjak: 0, kulkul: 0, asleep: 0, gauge: 0, up, autoOn: true, finished: false, buys: 0 };
+  state.game = { elapsed: 0, jjalpjjak: 0, kulkul: 0, asleep: 0, gauge: 0, up, autoOn: true, finished: false };
   state.saveTimer = 0;
 }
 
@@ -273,8 +271,8 @@ function updateCycle(dt) {
 }
 
 // ---------- 튜토리얼: 첫 게임에서 한 번만 ----------
-// 단계: 0 이동 → 1 집기 → 2 던지기 → 3 폴짝 모으기 → 4 업그레이드 열기 → 5 스피드 구매 → 6 마무리 문구
-const TUT_HOPS = 3, TUT_OPEN = 4, TUT_BUY = 5, TUT_DONE = 6;
+// 단계: 0 이동 → 1 집기 → 2 던지기 → 3 폴짝 설명(막대) → 4 폴짝 5개 모으기 → 5 업그레이드 열기 → 6 스피드 구매 → 7 마무리 문구
+const TUT_HOPS = 3, TUT_GOAL = 4, TUT_OPEN = 5, TUT_BUY = 6, TUT_DONE = 7;
 const tutLazyOnly = () => !!state.tut && state.tut.step < TUT_OPEN;   // 폴짝을 모으는 동안은 일반 양만 나와요
 function skipTutorial() { state.tutorialDone = true; state.tut = null; for (const s of state.sheep) s.frozen = false; saveGame(); }
 
@@ -306,8 +304,11 @@ function updateTutorial(dt) {
   } else if (t.step === 1) {                                       // 집기
     if (p.carried.length) t.step = 2;
   } else if (t.step === 2) {                                       // 첫 양 넘기기
-    if (state.hop >= 1) t.step = TUT_HOPS;
-  } else if (t.step === TUT_HOPS) {                                // 폴짝 모으기
+    if (state.hop >= 1) { t.step = TUT_HOPS; t.t = 0; }
+  } else if (t.step === TUT_HOPS) {                                // 폴짝이 쌓이는 걸 졸음 막대로 설명 (잠깐 보여 주고 다음으로)
+    t.t += dt;
+    if (t.t >= 3.5 || state.hop >= 2) t.step = TUT_GOAL;
+  } else if (t.step === TUT_GOAL) {                                // 폴짝 모으기
     if (g.jjalpjjak >= T.hopGoal) { t.step = TUT_OPEN; for (const s of state.sheep) s.frozen = false; }   // 고정을 풀어요
   } else if (t.step === TUT_OPEN) {                                // 업그레이드 창 열기
     if (state.panelOpen) t.step = TUT_BUY;
