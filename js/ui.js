@@ -6,7 +6,7 @@
 // ============================================================
 const MOON_PATH = new Path2D("M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z");   // Lucide moon
 // 업그레이드 창: 화면 오른쪽 위의 버튼(또는 Tab)으로 열고 닫아요. 평소에는 화면을 가리지 않아요
-const WIN = { x: 880, y: 80, w: 380, h: 590 };   // x는 화면 오른쪽 끝에 맞춰 layoutScreen()이 정해요           // 창 위치와 크기 (논리 좌표)
+const WIN = { x: 880, y: 80, w: 300, h: 490 };   // x는 화면 오른쪽 끝에 맞춰 layoutScreen()이 정해요           // 창 위치와 크기 (논리 좌표)
 const UPG_BTN = { x: 1136, y: 12, w: 60, h: 60 };        // 창을 여닫는 아이콘 버튼 (위쪽 화살표)
 const SET_BTN = { x: 1204, y: 12, w: 60, h: 60 };        // 환경설정(톱니바퀴) 버튼: 맨 오른쪽. 누르면 일시정지 메뉴가 열려요
 
@@ -63,7 +63,7 @@ const umx = () => state.mouse.x - UI.ox, umy = () => state.mouse.y - UI.oy;   //
 function layoutScreen() {
   const W = C.width, H = C.height;
   UI.ox = (W - 1280) / 2; UI.oy = (H - 720) / 2;
-  WIN.x = W - 400;
+  WIN.x = W - 320;
   WIN_CLOSE.x = WIN.x + WIN.w - 44; WIN_CLOSE.y = WIN.y + 6;
   UPG_BTN.x = W - 144; SET_BTN.x = W - 76;
   STICK.move.x = 170; STICK.aim.x = W - 170;
@@ -242,28 +242,28 @@ function drawScreenPopups(ctx) {
 }
 
 // ---------- 오른쪽 업그레이드 창 (폴짝 / 쿨쿨) ----------
-function tabRect(i) { return { x: WIN.x + 10 + i * 185, y: WIN.y + 108, w: 175, h: 34 }; }
-function panelRow(i) { return { x: WIN.x + 10, y: WIN.y + 154 + i * 68, w: WIN.w - 20, h: 62 }; }
-const PANEL_TABS = [["hop", "폴짝"], ["kulkul", "쿨쿨"]];
+function tabRect(i) { return { x: WIN.x + 10 + i * 145, y: WIN.y + 108, w: 135, h: 34 }; }
+// 업그레이드 칸: 2열 × 3행 (한 탭에 6칸)
+const PANEL_SLOTS = 6;
+function panelRow(i) { return { x: WIN.x + 10 + (i % 2) * 140, y: WIN.y + 154 + Math.floor(i / 2) * 108, w: 130, h: 100 }; }
+const PANEL_TABS = CONFIG.game.tabs.map(t => [t.id, t.name]);       // 종류별 탭 (던지기 / 재우기)
 function tabCanBuy(tab) { return panelKeys(tab).some(canBuyUpgrade); }
-function anyCanBuy() { return !!state.game && (tabCanBuy("hop") || tabCanBuy("kulkul")); }
+function anyCanBuy() { return !!state.game && PANEL_TABS.some(([id]) => tabCanBuy(id)); }
 function togglePanel() { state.panelOpen = !state.panelOpen; state.panelSel = null; }
 function panelClick(mx, my) {
   if (hitRect(WIN_CLOSE, mx, my)) { state.panelOpen = false; state.panelSel = null; return; }
-  for (let i = 0; i < 2; i++) if (hitRect(tabRect(i), mx, my)) { state.tab = PANEL_TABS[i][0]; state.panelSel = null; return; }
+  for (let i = 0; i < PANEL_TABS.length; i++) if (hitRect(tabRect(i), mx, my)) { state.tab = PANEL_TABS[i][0]; state.panelSel = null; return; }
   panelKeys(state.tab).forEach((k, i) => {
     if (!hitRect(panelRow(i), mx, my)) return;
-    if (state.inputMode === "touch" && state.panelSel !== k) { state.panelSel = k; return; }   // 터치: 첫 터치는 설명 보기, 두 번째 터치가 구매
-    if (k === "autoThrow" && upLevel(k) > 0) toggleAutoThrow();       // 산 뒤에는 ON/OFF 스위치예요
-    else buyUpgrade(k);
+    if (k === "autoThrow" && upLevel(k) > 0) { toggleAutoThrow(); return; }   // 산 뒤에는 ON/OFF 스위치예요
+    if (state.panelSel !== k) { state.panelSel = k; return; }                 // 첫 클릭(터치)은 선택하고 설명 고정, 같은 줄을 한 번 더 누르면 구매
+    buyUpgrade(k);
   });
 }
 
-// 설명 상자가 보여 줄 업그레이드: PC는 마우스를 올린 줄, 터치는 한 번 눌러 둔 줄
+// 설명 상자가 보여 줄 업그레이드: 클릭해서 고른 줄 (PC·터치 모두 같아요)
 function panelFocusKey() {
-  const keys = panelKeys(state.tab);
-  if (state.inputMode === "touch") return keys.includes(state.panelSel) ? state.panelSel : null;
-  return keys.find((k, i) => hitRect(panelRow(i), state.mouse.x, state.mouse.y)) || null;
+  return panelKeys(state.tab).includes(state.panelSel) ? state.panelSel : null;
 }
 function wrapText(ctx, s, maxW) {
   const out = []; let line = "";
@@ -282,11 +282,10 @@ function drawUpgradeTip(ctx) {
   ctx.font = `14px ${C.font}`;
   const desc = wrapText(ctx, u.desc || "", w - pad * 2);
   const unit = u.currency === "hop" ? "폴짝" : "쿨쿨";
-  const rows = [["지금", lv ? u.effects[lv - 1] : "아직 없음"], ["다음", lv < max ? u.effects[lv] : "최대 단계"],
+  const rows = [["지금", lv ? u.effects[lv - 1] : (u.base || "아직 없음")], ["다음", lv < max ? u.effects[lv] + nextGain(u, lv) : "최대 단계"],
                 ["가격", cost == null ? "-" : `${fmtBig(cost)} ${unit}`]];
-  const touch = state.inputMode === "touch";
-  const h = 44 + desc.length * 20 + 10 + rows.length * 24 + (touch ? 26 : 8);
-  const x = Math.max(8 - UI.ox, WIN.x - w - 10), y = clamp(panelRow(idx).y, WIN.y, WIN.y + WIN.h - h);
+  const h = 44 + desc.length * 20 + 10 + rows.length * 24 + 26;
+  const x = Math.max(8, WIN.x - w - 10), y = clamp(panelRow(idx).y, WIN.y, WIN.y + WIN.h - h);
   ctx.fillStyle = "rgba(10,16,32,0.96)"; ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill();
   ctx.strokeStyle = COLORS.yellow; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.stroke();
   txt(ctx, u.name, x + pad, y + 28, 19, COLORS.white, "left");
@@ -297,7 +296,8 @@ function drawUpgradeTip(ctx) {
     txt(ctx, b, x + pad + 46, yy, 14, a === "다음" ? COLORS.yellow : COLORS.white, "left");
     yy += 24;
   }
-  if (touch) txt(ctx, "한 번 더 누르면 사요", x + w / 2, y + h - 12, 13, COLORS.yellow, "center", "normal");
+  const ready = state.panelSel === k && !(k === "autoThrow" && lv > 0);
+  txt(ctx, ready ? "한 번 더 누르면 사요" : (k === "autoThrow" && lv > 0 ? "눌러서 ON/OFF" : "눌러서 선택"), x + w / 2, y + h - 12, 13, ready ? COLORS.yellow : "rgba(255,255,255,0.6)", "center", "normal");
   ctx.restore();
 }
 function toggleAutoThrow() { if (state.game && upLevel("autoThrow") > 0) { state.game.autoOn = !state.game.autoOn; saveGame(); } }
@@ -350,18 +350,32 @@ function drawPanelIcon(ctx, id, cx, cy) {
   ctx.restore();
 }
 
-function drawPanelRow(ctx, r, flash, can, id, name, sub, right, rightColor) {
+// 칸 하나: 테두리 없이 동그라미 안에 아이콘, 오른쪽에 세로 칸 막대 (산 단계가 위에서부터 노랗게 차요)
+function drawPanelRow(ctx, r, flash, can, id, lv, max, sel, rightText, rightColor, cost, kul) {
+  const cx = r.x + 44, cy = r.y + 46, rad = 31;
   ctx.save();
-  ctx.globalAlpha = can ? 1 : 0.7;
-  ctx.fillStyle = "rgba(42,47,82,0.88)";
-  ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 10); ctx.fill();
-  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash * 1.4})`; ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 10); ctx.fill(); }
-  ctx.strokeStyle = can ? COLORS.yellow : "rgba(255,255,255,0.2)"; ctx.lineWidth = can ? 2.5 : 1.5;
-  ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 10); ctx.stroke();
-  drawPanelIcon(ctx, id, r.x + 32, r.y + 31);
-  txt(ctx, name, r.x + 62, r.y + 27, 18, COLORS.white, "left");
-  txt(ctx, sub, r.x + 62, r.y + 49, 13, "rgba(255,255,255,0.75)", "left", "normal");
-  if (right) txt(ctx, right, r.x + r.w - 14, r.y + 37, 20, rightColor, "right");
+  ctx.globalAlpha = can ? 1 : 0.75;
+  ctx.fillStyle = sel ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.05)";                 // 칸 바탕 (테두리 없음)
+  ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 14); ctx.fill();
+  ctx.fillStyle = "rgba(42,47,82,0.95)"; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();   // 아이콘 동그라미
+  if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${flash * 1.4})`; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill(); }
+  ctx.strokeStyle = sel ? COLORS.white : (can ? COLORS.yellow : "rgba(255,255,255,0.2)");      // 살 수 있으면 노랑, 고르면 흰색 고리
+  ctx.lineWidth = sel ? 3.5 : (can ? 3 : 1.5);
+  ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
+  drawPanelIcon(ctx, id, cx, cy);
+  const sh = 12, gap = 4, bx = r.x + 94, by0 = cy - 38;   // 세로 막대: 산 단계만 위에서 아래로 쌓여요 (최대 단계가 몇 개인지는 숨겨요)
+  for (let i = 0; i < lv; i++) {
+    ctx.fillStyle = COLORS.yellow;
+    ctx.beginPath(); ctx.roundRect(bx, by0 + i * (sh + gap), 16, sh, 4); ctx.fill();
+  }
+  if (rightText) txt(ctx, rightText, cx, r.y + r.h - 8, 14, rightColor);                     // 자동 던지기 ON/OFF
+  else if (cost != null) {                                                                   // 가격: 동그라미 아래에 작게 (재화 아이콘 + 숫자)
+    const col = can ? COLORS.yellow : COLORS.white, s = fmtBig(cost);
+    ctx.font = `15px ${C.font}`;
+    const tw = ctx.measureText(s).width, x0 = cx - (tw + 18) / 2;
+    drawIcon(ctx, kul ? MOON_PATH : CLOUD_PATH, x0, r.y + r.h - 21, 0.62, col);
+    txt(ctx, s, x0 + 18, r.y + r.h - 8, 15, col, "left");
+  }
   ctx.restore();
 }
 
@@ -392,6 +406,21 @@ function drawUpgradeButton(ctx) {
 
 // 업그레이드 창 (열려 있을 때만). 게임은 뒤에서 계속 돌아가요
 // 업그레이드 창 (열려 있을 때만). 게임은 뒤에서 계속 돌아가요
+// '이동 200px/s → 이동 230px/s'처럼 앞이 겹치면 뒤쪽에서 겹친 말을 빼요 ('이동 200px/s → 230px/s')
+function nextEffect(cur, next) {
+  const a = cur.split(" "), b = next.split(" ");
+  let i = 0;
+  while (i < a.length - 1 && i < b.length - 1 && a[i] === b[i]) i++;
+  return b.slice(i).join(" ");
+}
+
+// 수치형 업그레이드의 다음 단계가 지금보다 몇 % 늘어나는지 (예: ' (+15%)')
+function nextGain(u, lv) {
+  if (!u.nums) return "";
+  const cur = lv ? u.nums[lv - 1] : u.baseNum, pct = Math.round((u.nums[lv] / cur - 1) * 100);
+  return ` (+${pct}%)`;
+}
+
 function drawPanel(ctx) {
   if (!state.panelOpen) return;
   const x0 = WIN.x, y0 = WIN.y, g = state.game, U = CY().upgrades;
@@ -408,10 +437,10 @@ function drawPanel(ctx) {
   // 폴짝(구름)과 쿨쿨(달): 이름 없이 아이콘과 숫자만
   drawIcon(ctx, CLOUD_PATH, x0 + 16, y0 + 46, 1.4, COLORS.white);
   txt(ctx, fmtBig(g.jjalpjjak), x0 + 56, y0 + 74, 26, COLORS.white, "left");
-  drawIcon(ctx, MOON_PATH, x0 + 196, y0 + 46, 1.4, COLORS.yellow);
+  drawIcon(ctx, MOON_PATH, x0 + 156, y0 + 46, 1.4, COLORS.white);
   const kk = state.panelFlash.kulkul ? 1 + state.panelFlash.kulkul * 0.5 : 1;
-  ctx.save(); ctx.translate(x0 + 236, y0 + 74); ctx.scale(kk, kk);
-  txt(ctx, fmtBig(g.kulkul), 0, 0, 26, COLORS.yellow, "left"); ctx.restore();
+  ctx.save(); ctx.translate(x0 + 196, y0 + 74); ctx.scale(kk, kk);
+  txt(ctx, fmtBig(g.kulkul), 0, 0, 26, COLORS.white, "left"); ctx.restore();
   // 탭
   PANEL_TABS.forEach(([id, label], i) => {
     const t = tabRect(i), on = state.tab === id;
@@ -423,13 +452,9 @@ function drawPanel(ctx) {
   });
   // 줄: 한 줄이 업그레이드 하나예요
   panelKeys(state.tab).forEach((k, i) => {
-    const u = U[k], lv = upLevel(k), max = u.costs.length, cost = upgradeCost(k), can = canBuyUpgrade(k);
-    const kul = u.currency === "kulkul";
-    const sub = lv >= max ? `최대 · ${u.effects[max - 1]}` : `${lv}/${max} · ${u.effects[lv]}`;
-    let right = cost == null ? "최대" : fmtBig(cost), col = can ? COLORS.yellow : COLORS.white;
-    if (k === "autoThrow" && lv > 0) { right = g.autoOn ? "ON" : "OFF"; col = g.autoOn ? COLORS.yellow : COLORS.gray; }
-    drawPanelRow(ctx, panelRow(i), state.panelFlash[k] || 0, can || (k === "autoThrow" && lv > 0), k, u.name, sub, right, col);
-    if (kul && cost != null) drawIcon(ctx, MOON_PATH, panelRow(i).x + panelRow(i).w - 14 - 22 - String(fmtBig(cost)).length * 12, panelRow(i).y + 20, 0.8, can ? COLORS.yellow : COLORS.white);
+    const u = U[k], lv = upLevel(k), max = u.costs.length, can = canBuyUpgrade(k), auto = k === "autoThrow" && lv > 0;
+    drawPanelRow(ctx, panelRow(i), state.panelFlash[k] || 0, can || auto, k, lv, max, state.panelSel === k,
+                 auto ? (g.autoOn ? "ON" : "OFF") : "", g.autoOn ? COLORS.yellow : COLORS.gray, upgradeCost(k), u.currency === "kulkul");
   });
   ctx.restore();
   drawUpgradeTip(ctx);
@@ -642,7 +667,7 @@ function drawTutorial(ctx) {
   if (!t) return;
   const T = CY().tutorial, st = T.steps[t.step], last = t.step === TUT_DONE;
   if (t.step === TUT_OPEN) tutPulse(ctx, UPG_BTN, UPG_BTN.w / 2 + 5);                             // 업그레이드 버튼
-  else if (t.step === TUT_BUY && state.panelOpen) tutPulse(ctx, state.tab === "hop" ? panelRow(Math.max(0, panelKeys("hop").indexOf(CY().tutorial.firstUpgrade))) : tabRect(0), 12);
+  else if (t.step === TUT_BUY && state.panelOpen) tutPulse(ctx, state.tab === CY().upgrades[CY().tutorial.firstUpgrade].tab ? panelRow(Math.max(0, panelKeys(state.tab).indexOf(CY().tutorial.firstUpgrade))) : tabRect(PANEL_TABS.findIndex(t => t[0] === CY().upgrades[CY().tutorial.firstUpgrade].tab)), 12);
   const L = tutLayout(), b = L.box, n = Math.min(Math.floor(state.game.jjalpjjak), T.hopGoal);
   const sub = ((state.inputMode === "touch" ? st.touch : st.kbm) || st.all).replace("{n}", n).replaceAll("{goal}", T.hopGoal);
   ctx.save();

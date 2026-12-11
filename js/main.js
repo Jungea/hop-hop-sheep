@@ -55,8 +55,8 @@ window.addEventListener("keydown", e => {
   if (state.paused) { if (code === "Enter" && !e.repeat) state.paused = false; return; }
   // 업그레이드 창: Tab으로 열고 닫기, Q / E로 탭 바꾸기(닫혀 있으면 같이 열려요)
   if (code === "Tab") { e.preventDefault(); if (!e.repeat) togglePanel(); return; }
-  if (code === "KeyQ") { state.tab = "hop"; state.panelOpen = true; return; }
-  if (code === "KeyE") { state.tab = "kulkul"; state.panelOpen = true; return; }
+  if (code === "KeyQ") { state.tab = C.game.tabs[0].id; state.panelSel = null; state.panelOpen = true; return; }
+  if (code === "KeyE") { state.tab = C.game.tabs[1].id; state.panelSel = null; state.panelOpen = true; return; }
   if (code === "KeyR") { if (!e.repeat) toggleAutoThrow(); return; }          // 자동 던지기 ON/OFF (산 뒤에)
   if (GAME_KEYS.has(code)) e.preventDefault();
   state.keys[code] = true;

@@ -118,7 +118,7 @@ function buyUpgrade(k) {
   return true;
 }
 // 창의 탭(폴짝 / 쿨쿨)에 나오는 업그레이드 목록
-const panelKeys = tab => Object.keys(CY().upgrades).filter(k => (CY().upgrades[k].currency === "hop") === (tab === "hop"));
+const panelKeys = tab => Object.keys(CY().upgrades).filter(k => CY().upgrades[k].tab === tab);
 
 // ---------- 집 ----------
 // 집의 화면 x. 하늘·집은 화면에 붙은 벽지라서 카메라가 움직여도 늘 같은 자리예요
@@ -224,7 +224,7 @@ function startGame(fresh, replayTutorial) {
   state.tut = state.tutorialDone ? null : { step: 0, moved: 0, t: 0, px: null, py: null };   // init()보다 먼저 정해야 처음 양이 일반 양으로만 깔려요
   resetWorld();
   state.gaugeShown = state.game.gauge; state.gaugeWrap = false; state.gaugeFlash = 0;
-  state.tab = "hop"; state.panelOpen = false;
+  state.tab = CY().tabs[0].id; state.panelOpen = false;
   applyStats();
   init();
   state.phase = "playing";

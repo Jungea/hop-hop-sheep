@@ -91,30 +91,32 @@ const CONFIG = {
     goldenRatio: 0,            // 황금 양 비율: 엑셀에 아직 숫자가 없어요 (0이면 안 나와요)
     autoSheepChance: 0,        // 알아서 넘어가는 양 확률: 처음 0%이고 올리는 업그레이드는 엑셀에 숫자가 없어요
 
-    // 업그레이드 (엑셀 "업그레이드" 시트). costs/effects는 단계마다 하나씩이에요
+    // 업그레이드 (엑셀 "업그레이드" 시트). costs/effects는 단계마다 하나씩이에요. base는 레벨 0(안 샀을 때)의 값 설명이에요
     // currency: "hop"(폴짝) | "kulkul"(쿨쿨). 폴짝으로 사는 것은 쿨쿨 "가격 할인"이 곱해져요
+    // 업그레이드 창의 탭 (종류별). 업그레이드마다 tab으로 어느 탭에 들어갈지 정해요. 한 탭에 최대 6칸이에요
+    tabs: [{ id: "throw", name: "던지기" }, { id: "sleep", name: "재우기" }],
     upgrades: {
-      speed:  { name: "스피드", currency: "hop", step: 0.15, costs: [20, 50, 120, 300],
+      speed:  { name: "스피드", tab: "throw", base: "이동 200px/s", baseNum: 200, nums: [230, 260, 290, 320], currency: "hop", step: 0.15, costs: [20, 50, 120, 300],
                 effects: ["이동 230px/s", "이동 260px/s", "이동 290px/s", "이동 320px/s"],
                 desc: "이동 속도가 빨라져요. 겁 많은 양이 더 자주 나와요." },
-      carry:  { name: "운반", currency: "hop", costs: [30, 120],
+      carry:  { name: "운반", tab: "throw", base: "한 번에 1마리", baseNum: 1, nums: [2, 3], currency: "hop", costs: [30, 120],
                 effects: ["한 번에 2마리", "한 번에 3마리"],
                 desc: "한 번에 들 수 있는 양이 늘어요." },
-      range:  { name: "던지기 거리", currency: "hop", step: 0.15, costs: [25, 75, 200],
+      range:  { name: "던지기 거리", tab: "throw", base: "거리 75px", baseNum: 75, nums: [86, 98, 109], currency: "hop", step: 0.15, costs: [25, 75, 200],
                 effects: ["거리 86px", "거리 98px", "거리 109px"],
                 desc: "양을 더 멀리 던져요." },
-      hopUp:  { name: "폴짝 증가", currency: "hop", costs: [30, 100, 300, 900, 2700], values: [1.3, 1.6, 1.9, 2.2, 2.5],
+      hopUp:  { name: "폴짝 증가", tab: "sleep", base: "폴짝 ×1", currency: "hop", costs: [30, 100, 300, 900, 2700], values: [1.3, 1.6, 1.9, 2.2, 2.5],
                 effects: ["폴짝 ×1.3", "폴짝 ×1.6", "폴짝 ×1.9", "폴짝 ×2.2", "폴짝 ×2.5"],
                 desc: "양 1마리를 넘길 때 얻는 폴짝이 늘어요." },
-      batch:  { name: "모아 던지기", currency: "hop", costs: [60, 180, 540], values: [0.10, 0.15, 0.20],  // 마리당 폴짝 × (1 + 계수 × (마리 수 − 1))
+      batch:  { name: "모아 던지기", tab: "throw", base: "계수 0", currency: "hop", costs: [60, 180, 540], values: [0.10, 0.15, 0.20],  // 마리당 폴짝 × (1 + 계수 × (마리 수 − 1))
                 effects: ["계수 0.10 (5마리 ×1.4)", "계수 0.15 (5마리 ×1.6)", "계수 0.20 (5마리 ×1.8)"],
                 desc: "든 양을 한꺼번에 던지면 마리당 폴짝이 늘어요." },
-      autoThrow: { name: "자동 던지기", currency: "kulkul", costs: [8], effects: ["ON/OFF 스킬 해금"],
+      autoThrow: { name: "자동 던지기", tab: "throw", base: "없음", currency: "kulkul", costs: [8], effects: ["ON/OFF 스킬 해금"],
                 desc: "양을 가득 들면 알아서 울타리 쪽으로 던져요. R 키나 이 줄로 ON/OFF를 바꿔요." },   // 엑셀·명세는 폴짝 8이었는데 쿨쿨로 바꿨어요
-      sleepUp:  { name: "졸음 상승량", currency: "kulkul", costs: [2, 4, 8, 16, 32], values: [13, 16, 19, 22, 25],  // 양 1마리가 채우는 게이지(%)
+      sleepUp:  { name: "졸음 상승량", tab: "sleep", base: "양 1마리 10%", baseNum: 10, nums: [13, 16, 19, 22, 25], currency: "kulkul", costs: [2, 4, 8, 16, 32], values: [13, 16, 19, 22, 25],  // 양 1마리가 채우는 게이지(%)
                   effects: ["양 1마리 13%", "양 1마리 16%", "양 1마리 19%", "양 1마리 22%", "양 1마리 25%"],
                   desc: "양 1마리가 채우는 졸음 게이지가 늘어요." },
-      discount: { name: "가격 할인", currency: "kulkul", costs: [3, 9, 27], values: [0.85, 0.7, 0.55],
+      discount: { name: "가격 할인", tab: "sleep", base: "가격 ×1", currency: "kulkul", costs: [3, 9, 27], values: [0.85, 0.7, 0.55],
                   effects: ["가격 ×0.85", "가격 ×0.7", "가격 ×0.55"],
                   desc: "폴짝으로 사는 업그레이드가 싸져요. 쿨쿨 가격은 그대로예요." },
     },
@@ -147,7 +149,7 @@ const CONFIG = {
         { title: "폴짝을 모아요", all: "위쪽 졸음 막대를 보세요. 양이 울타리를 넘을 때마다 폴짝이 쌓여요" },
         { title: "5폴짝을 모아요", all: "양 {goal}마리를 넘겨 {goal}폴짝을 모아봅시다 ({n} / {goal})" },
         { title: "업그레이드를 열어요", all: "오른쪽 위 업그레이드 버튼을 눌러 봐요" },
-        { title: "스피드를 사요", all: "폴짝 {goal}개로 스피드를 사면 더 빨리 움직여요" },
+        { title: "스피드를 사요", all: "스피드 줄을 눌러 고르고, 한 번 더 누르면 사요. 폴짝 {goal}개로 사면 더 빨리 움직여요" },
         { title: "잘했어요!", all: "졸음 막대가 다 차면 사람이 잠들고 쿨쿨이 하나 생겨요. 모두를 재워 보세요" },
       ],
     },
