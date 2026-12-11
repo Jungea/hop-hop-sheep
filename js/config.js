@@ -86,7 +86,7 @@ const CONFIG = {
       golden: { hop: 10, gauge: 10 },      // 양 10마리와 같아요 (게이지 +100%)
       black:  { hop: 0,  gauge: 0 },       // 폴짝 0, 졸음 0 (콤보가 끊기는 효과는 콤보를 만들 때 넣어요)
     },
-    timidRatio: [0.05, 0.125, 0.20, 0.25, 0.30], // 겁 많은 양 비율: 스피드 0~4단계
+    timidRatio: [0, 0.075, 0.15, 0.225, 0.30], // 겁 많은 양 비율: 스피드 0~4단계 (시작은 0%, 엑셀은 5%/12.5%/20%/25%/30%. docs/06 참고)
     blackRatio: 0.08,          // 검은 양: 모든 양에 붙는 속성
     goldenRatio: 0,            // 황금 양 비율: 엑셀에 아직 숫자가 없어요 (0이면 안 나와요)
     autoSheepChance: 0,        // 알아서 넘어가는 양 확률: 처음 0%이고 올리는 업그레이드는 엑셀에 숫자가 없어요
@@ -101,7 +101,7 @@ const CONFIG = {
     upgrades: {
       speed:  { name: "스피드", tab: "boost", base: "이동 200px/s", baseNum: 200, nums: [230, 260, 290, 320], currency: "hop", step: 0.15, costs: [20, 50, 120, 300],
                 effects: ["이동 230px/s", "이동 260px/s", "이동 290px/s", "이동 320px/s"],
-                desc: "이동 속도가 빨라져요. 겁 많은 양이 더 자주 나와요." },
+                desc: "이동 속도가 빨라져요." },
       carry:  { name: "운반", tab: "boost", base: "한 번에 1마리", baseNum: 1, nums: [2, 3], currency: "hop", costs: [30, 120],
                 effects: ["한 번에 2마리", "한 번에 3마리"],
                 desc: "한 번에 들 수 있는 양이 늘어요." },
