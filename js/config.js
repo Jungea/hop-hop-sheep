@@ -94,7 +94,7 @@ const CONFIG = {
     // 업그레이드 (엑셀 "업그레이드" 시트). costs/effects는 단계마다 하나씩이에요. base는 레벨 0(안 샀을 때)의 값 설명이에요
     // currency: "hop"(폴짝) | "kulkul"(쿨쿨). 폴짝으로 사는 것은 쿨쿨 "가격 할인"이 곱해져요
     // 업그레이드 창의 탭 (종류별). 업그레이드마다 tab으로 어느 탭에 들어갈지 정해요. 한 탭에 최대 6칸이에요
-    tabs: [{ id: "throw", name: "던지기" }, { id: "sleep", name: "재우기" }],
+    tabs: [{ id: "throw", name: "플레이어" }, { id: "sleep", name: "재우기" }],
     upgrades: {
       speed:  { name: "스피드", tab: "throw", base: "이동 200px/s", baseNum: 200, nums: [230, 260, 290, 320], currency: "hop", step: 0.15, costs: [20, 50, 120, 300],
                 effects: ["이동 230px/s", "이동 260px/s", "이동 290px/s", "이동 320px/s"],
