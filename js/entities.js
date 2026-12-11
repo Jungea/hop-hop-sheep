@@ -698,7 +698,7 @@ function updateCamera(dt) {
     if (flying) { xs.push(sh.x, sh.fl.ex); ys.push(sh.y, sh.fl.ey); }
     else if (justLanded) { xs.push(sh.x); ys.push(sh.y); }
   }
-  const right = state.panelOpen ? WIN.x - 20 : C.width;
+  const right = state.panelOpen && !(PANEL.phone && C.width < C.height) ? PANEL.x - 20 : C.width;
   tx = fitCamAxis(tx, xs, m, right - m);
   ty = fitCamAxis(ty, ys, C.horizon + m, C.height - m);
   const k = Math.min(1, dt * 8);

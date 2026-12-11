@@ -126,7 +126,7 @@ canvas.addEventListener("pointerdown", e => {
   // 버튼과 열린 창 위의 클릭은 게임 입력이 아니에요
   if (hitRect(SET_BTN, mx, my)) { if (left) { state.paused = true; state.player.touchCancel(); } return; }
   if (hitRect(UPG_BTN, mx, my)) { if (left) togglePanel(); return; }
-  if (state.panelOpen && hitRect(WIN, mx, my)) { if (left) panelClick(mx, my); return; }
+  if (state.panelOpen && hitRect(WIN, pmx(), pmy())) { if (left) panelClick(pmx(), pmy()); return; }
   if (left && houseClick(mx, my)) return;            // 하늘 집의 켜진 창문을 눌렀어요
   if (touch) {                                       // 조이스틱을 잡아요 (두 손가락으로 둘 다 동시에 가능)
     if (!left) return;
@@ -165,8 +165,8 @@ function updateCursor() {
   if (ph === "title") p = state.confirmNew ? [0, 1].some(i => hitRect(confirmRect(i), mx, my)) : menuItems().some((_, i) => hitRect(menuRect(i), mx, my));
   else if (state.paused) p = [0, 1].some(i => hitRect(pauseRect(i), mx, my)) || hitRect(MODE_TOGGLE, mx, my) || hitRect(CONTROLS_TOGGLE, mx, my);
   else if (ph === "playing")
-    p = tutSkipHit(mx, my) || hitRect(UPG_BTN, mx, my) || hitRect(SET_BTN, mx, my) || (state.panelOpen && (hitRect(WIN_CLOSE, mx, my) ||
-      [0, 1].some(i => hitRect(tabRect(i), mx, my)) || [0, 1, 2, 3, 4, 5].some(i => hitRect(panelRow(i), mx, my))));
+    p = tutSkipHit(mx, my) || hitRect(UPG_BTN, mx, my) || hitRect(SET_BTN, mx, my) || (state.panelOpen && (hitRect(WIN_CLOSE, pmx(), pmy()) ||
+      [0, 1].some(i => hitRect(tabRect(i), pmx(), pmy())) || [0, 1, 2, 3, 4, 5].some(i => panelHit(i, pmx(), pmy()) || (panelKeys(state.tab)[i] === "autoThrow" && upLevel("autoThrow") > 0 && hitRect(panelSwitch(i), pmx(), pmy())))));
   canvas.style.cursor = p ? "pointer" : "default";
 }
 
