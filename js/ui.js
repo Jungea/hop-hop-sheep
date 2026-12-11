@@ -498,7 +498,7 @@ function drawCycleHUD(ctx) {
   const g = state.game, bump = 1 + 0.25 * state.hudBump, zi = curZone();
   // 왼쪽 위 네 줄: 전체 · 구간 · 쿨쿨 · 폴짝. 아이콘과 글자 크기·색이 모두 같고, 튜토리얼에서 설명하는 줄만 노랗게 바뀌어요
   const t = state.tut, step = t ? t.step : -1;
-  const hl = { all: step === TUT_DONE, zone: step === TUT_DONE, kul: step === TUT_DONE, hop: step === TUT_GOAL, bar: step === TUT_HOPS };
+  const hl = { all: step === TUT_DONE, zone: step === TUT_DONE, kul: step === TUT_DONE, hop: step === TUT_GOAL, bar: step === TUT_GOAL };   // 폴짝 모으기 단계에서 폴짝 줄과 졸음 막대를 같이 가리켜요
   const rows = [
     { key: "all", icon: drawGlobeIcon, text: fmtNum(g.asleep) + " / " + fmtNum(TOTAL_PEOPLE) },
     { key: "zone", icon: drawHomeIcon, text: fmtNum(g.asleep - zoneStart(zi)) + " / " + fmtNum(CY().zones[zi].people) },
@@ -615,12 +615,15 @@ function tutSkipHit(mx, my) { return !!state.tut && state.tut.step < TUT_DONE &&
 // 띄어쓰기 기준으로 줄을 나눠요
 function wrapLines(ctx, s, maxW) {
   ctx.font = `15px ${C.font}`;
-  const out = []; let line = "";
-  for (const word of s.split(" ")) {
-    const t = line ? line + " " + word : word;
-    if (line && ctx.measureText(t).width > maxW) { out.push(line); line = word; } else line = t;
+  const out = [];
+  for (const para of s.split("\n")) {                           // \n 으로 줄을 바꿀 수 있어요
+    let line = "";
+    for (const word of para.split(" ")) {
+      const t = line ? line + " " + word : word;
+      if (line && ctx.measureText(t).width > maxW) { out.push(line); line = word; } else line = t;
+    }
+    if (line) out.push(line);
   }
-  if (line) out.push(line);
   return out;
 }
 
